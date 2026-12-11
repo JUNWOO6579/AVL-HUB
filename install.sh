@@ -127,7 +127,7 @@ if [ -n "$CONFIG_SRC" ]; then
     $SUDO chown "$RUN_USER:" hub_config.json
     echo "[*] 설정 복원: $CONFIG_SRC → $INSTALL_DIR/hub_config.json"
 fi
-chmod +x run_chrome.sh start_kiosk.sh install.sh 2>/dev/null || true
+chmod +x run_chrome.sh start_kiosk.sh install.sh make_blank_cursor.py 2>/dev/null || true
 
 # -----------------------------------------------------------------------------
 step "3/6 파이썬 가상환경 + 라이브러리"
@@ -187,6 +187,9 @@ EOF
 # -----------------------------------------------------------------------------
 if [ "$INSTALL_KIOSK" -eq 1 ]; then
     step "6/6 터치 패널 키오스크 (avl-kiosk.service, tty1 에서 cage + chromium)"
+    # 터치 화면에 마우스 커서가 보이지 않도록 투명 커서 테마 설치
+    CURSOR_DIR="/usr/local/share/avl-hub/cursors"
+    $SUDO python3 "$INSTALL_DIR/make_blank_cursor.py" "$CURSOR_DIR"
     $SUDO tee /etc/systemd/system/avl-kiosk.service >/dev/null <<EOF
 [Unit]
 Description=AVL Hub touch panel kiosk
@@ -207,6 +210,8 @@ StandardInput=tty-fail
 StandardOutput=journal
 StandardError=journal
 EnvironmentFile=-$ENV_FILE
+Environment=XCURSOR_PATH=$CURSOR_DIR
+Environment=XCURSOR_THEME=avl-blank
 ExecStart=/usr/bin/cage -s -m last -- $INSTALL_DIR/run_chrome.sh
 Restart=always
 RestartSec=3
@@ -230,6 +235,10 @@ $SUDO systemctl enable avl-hub.service
 $SUDO systemctl restart avl-hub.service
 if [ "$INSTALL_KIOSK" -eq 1 ]; then
     $SUDO systemctl enable avl-kiosk.service
+    # 이미 떠 있는 키오스크는 바뀐 설정으로 다시 띄움 (처음 설치 때는 재부팅 시 시작)
+    if systemctl is-active --quiet avl-kiosk.service; then
+        $SUDO systemctl restart avl-kiosk.service
+    fi
 fi
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"

@@ -8,6 +8,8 @@ import os
 import websockets
 import datetime
 import hmac
+import time
+import uuid
 from urllib.parse import urlparse, parse_qs
 
 # 1초마다 요일/시각을 검사해 등록된 매크로를 실행하는 워커 루프
@@ -46,6 +48,7 @@ async def scheduler_loop():
 from consoles import create_console_driver
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
+import nlu
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
@@ -127,7 +130,15 @@ CONFIG = {
     "POWER_IP": "192.168.219.140",
     "POWER_PORT": 4001,
     "HTTP_PORT": 8080,
-    "WS_PORT": 8765
+    "WS_PORT": 8765,
+
+    # 자연어 명령용 로컬 LLM (비워 두면 규칙 매칭만 사용)
+    # 예) Ollama: AVL_LLM_URL=http://192.168.219.50:11434
+    #     llama.cpp llama-server: AVL_LLM_URL=http://192.168.219.50:8081 AVL_LLM_API=openai
+    "LLM_URL": os.environ.get("AVL_LLM_URL", ""),
+    "LLM_API": os.environ.get("AVL_LLM_API", "ollama"),
+    "LLM_MODEL": os.environ.get("AVL_LLM_MODEL", "qwen3:8b"),
+    "LLM_TIMEOUT": 30
 }
 
 # ==============================================================================
@@ -271,6 +282,45 @@ LOCAL_ONLY_COMMANDS = {"system_shutdown"}
 
 LOCAL_ADDRS = {"127.0.0.1", "::1", "localhost"}
 
+# 자연어 미리보기로 만든 실행 계획 (plan_id -> 계획). 실행 버튼을 누를 때만 장비로 전송
+PENDING_PLANS = {}
+PLAN_TTL_SEC = 120
+
+
+def _prune_plans():
+    now = time.time()
+    for pid in [k for k, v in PENDING_PLANS.items() if now - v["created"] > PLAN_TTL_SEC]:
+        PENDING_PLANS.pop(pid, None)
+
+
+def _nl_catalog():
+    sw_model = CONFIG.get("SWITCHER_MODEL", "atem_mini")
+    sw_channels = SUPPORTED_SWITCHERS.get(sw_model, {}).get("channels", 4)
+    return nlu.build_catalog(load_hub_data(), CONFIG, sw_channels)
+
+
+async def _run_nl_plan(entry: dict) -> list:
+    """미리보기에서 확인한 계획을 순서대로 실행. 실행한 단계 라벨 목록 반환"""
+    done = []
+    macros = load_hub_data().get("macros", [])
+    for step in entry["steps"]:
+        cmd = step["command"]
+        c_type = cmd.get("type")
+        if c_type not in nlu.ALLOWED_COMMAND_TYPES:
+            continue
+        if c_type == "master_macro_by_idx":
+            idx = cmd.get("macro_idx")
+            # 미리보기 이후 매크로 목록이 바뀌었으면 실행하지 않음
+            if not (isinstance(idx, int) and 0 <= idx < len(macros)
+                    and step["label"].endswith(str(macros[idx].get("name", "")).strip())):
+                continue
+            # 뒤따르는 단계가 매크로를 덮어쓰지 않도록 매크로는 끝까지 기다린다
+            await execute_macro_step(macros[idx])
+        else:
+            await dispatch(cmd, source="nl")
+        done.append(step["label"])
+    return done
+
 
 def _client_ip(websocket) -> str:
     try:
@@ -310,6 +360,7 @@ def _hub_sync_payload(hub_data: dict) -> dict:
 
 async def dispatch(data: dict, source: str = "ws", is_local: bool = False):
     """
+    반환값이 있으면 명령을 보낸 클라이언트에게만 응답으로 전송된다.
     모든 제어 명령의 단일 진입점.
     웹 UI, 터치 패널, 스케줄러, (향후) 자연어/LLM 레이어가 같은 경로로 장비를 제어한다.
     블로킹 드라이버 호출은 asyncio.to_thread 로 이벤트 루프 밖에서 실행한다.
@@ -376,12 +427,14 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False):
                 new_switcher.get("ip", "192.168.219.10"),
             )
 
-        new_data = {
+        # aliases 등 UI 가 모르는 키도 보존
+        new_data = dict(current_data)
+        new_data.update({
             "switcher": new_switcher,
             "macros": new_macros,
             "deck_pages": new_pages,
             "schedules": current_data.get("schedules", []),
-        }
+        })
         save_hub_data(new_data)
         await broadcast(_hub_sync_payload(new_data))
 
@@ -423,6 +476,36 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False):
     elif c_type == "system_shutdown":
         os.system("sudo shutdown -h now")
 
+    elif c_type == "nl_preview":
+        # 자연어 해석만 하고 장비에는 아무것도 보내지 않음
+        plan = await asyncio.to_thread(nlu.make_plan, str(data.get("text", "")), _nl_catalog(), CONFIG)
+        plan_id = None
+        if plan["steps"]:
+            _prune_plans()
+            plan_id = uuid.uuid4().hex[:12]
+            PENDING_PLANS[plan_id] = {"created": time.time(), "text": plan["text"], "steps": plan["steps"]}
+        print(f"[NL] '{plan['text']}' -> {[s['label'] for s in plan['steps']]} ({plan['source']})", flush=True)
+        return {
+            "type": "nl_plan",
+            "plan_id": plan_id,
+            "text": plan["text"],
+            "source": plan["source"],
+            "steps": [s["label"] for s in plan["steps"]],
+            "errors": plan["errors"],
+            "clarify": plan["clarify"],
+        }
+
+    elif c_type == "nl_execute":
+        _prune_plans()
+        plan_id = str(data.get("plan_id", ""))
+        entry = PENDING_PLANS.pop(plan_id, None)
+        if not entry:
+            return {"type": "nl_result", "ok": False, "plan_id": plan_id,
+                    "error": "계획이 만료되었거나 없어요. 다시 미리보기 해주세요."}
+        done = await _run_nl_plan(entry)
+        await broadcast({"type": "system", "log": f"✔ 자연어 명령 실행: {entry['text']}"})
+        return {"type": "nl_result", "ok": True, "plan_id": plan_id, "executed": done}
+
     else:
         print(f"[DISPATCH] 알 수 없는 명령 무시: {c_type} (source={source})", flush=True)
 
@@ -456,7 +539,9 @@ async def ws_handler(websocket):
             try:
                 data = json.loads(msg)
                 if isinstance(data, dict):
-                    await dispatch(data, source="ws", is_local=is_local)
+                    reply = await dispatch(data, source="ws", is_local=is_local)
+                    if reply:
+                        await websocket.send(json.dumps(reply))
             except Exception as e:
                 # 명령 하나가 실패해도 연결은 유지
                 print(f"[WS 명령 오류] {e}", flush=True)

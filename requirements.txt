@@ -1,0 +1,4 @@
+websockets>=10.1
+python-osc
+PyATEMMax
+pyserial

@@ -128,9 +128,29 @@ function triggerMacro(idx) {
     }
 }
 
+// 서버에 AVL_HUB_TOKEN 이 설정된 경우 원격 접속에 필요한 토큰
+// 최초 1회 ?token=XXXX 로 접속하면 이 기기에 저장된다
+function getHubToken() {
+    const q = new URLSearchParams(window.location.search).get("token");
+    if (q) localStorage.setItem("hub_token", q);
+    return localStorage.getItem("hub_token") || "";
+}
+
+function buildWsUrl(host) {
+    const t = getHubToken();
+    return `ws://${host}:8765/` + (t ? `?token=${encodeURIComponent(t)}` : "");
+}
+
+function handleAuthClose(e) {
+    if (e && e.code === 4401) {
+        const t = window.prompt("허브 접속 토큰을 입력하세요");
+        if (t) localStorage.setItem("hub_token", t.trim());
+    }
+}
+
 function connectPanelWS() {
     const host = window.location.hostname || '127.0.0.1';
-    ws = new WebSocket(`ws://${host}:8765`);
+    ws = new WebSocket(buildWsUrl(host));
 
     ws.onopen = () => {
         console.log("[TouchPanel] WebSocket Connected");
@@ -158,7 +178,8 @@ function connectPanelWS() {
     
     };
 
-    ws.onclose = () => {
+    ws.onclose = (e) => {
+        handleAuthClose(e);
         console.warn("[TouchPanel] WS Disconnected. Reconnecting...");
         setTimeout(connectPanelWS, 2000);
     };

@@ -50,6 +50,7 @@ from mixer_api import handle_mixer_message
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 import nlu
+import discovery
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
@@ -630,6 +631,13 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
 
     elif c_type == "system_shutdown":
         os.system("sudo shutdown -h now")
+
+    elif c_type == "discover_devices":
+        # 장비 IP 자동 검색: 제조사 '검색' 질의만 보내고 제어 명령은 보내지 않는다
+        print(f"[DISCOVERY] 장비 검색 시작 (source={source})", flush=True)
+        res = await asyncio.to_thread(discovery.scan)
+        print(f"[DISCOVERY] {len(res.get('devices', []))}대 발견 ({res.get('seconds')}초)", flush=True)
+        return {"type": "discovery_result", **res}
 
     elif c_type == "nl_preview":
         # 자연어 해석만 하고 장비에는 아무것도 보내지 않음

@@ -7,6 +7,24 @@
 - 터치 패널: `http://<파이IP>:8080/panel.html`
 - 지원 믹서: [docs/MIXERS.md](docs/MIXERS.md)
 
+## 장비 IP 찾기
+
+장비 IP 를 모를 때는 관리자 화면 **⚙ 하드웨어 설정 → 🔍 장비 찾기** (PTZ 화면에서는 IP 칸 옆 **🔍 찾기**)를 누르세요.
+허브와 같은 네트워크의 장비를 5~10초 동안 찾아 목록으로 보여주고, **넣기**를 누르면 IP 칸이 채워집니다 (그 다음 저장 버튼).
+
+찾는 방법 (`discovery.py`, 장비에 제어 명령은 보내지 않고 검색 질의만 보냄):
+
+| 장비 | 방법 |
+|---|---|
+| Behringer WING | UDP 2222 `WING?` |
+| Behringer X32 / X Air, Midas M32 / MR | OSC `/xinfo` (UDP 10023 / 10024) |
+| Blackmagic ATEM, HyperDeck, Web Presenter, NDI 장비 | mDNS (Bonjour) |
+| PTZ 카메라 | Sony VISCA-IP `ENQ:network` (UDP 52380), ONVIF WS-Discovery |
+| 조명 | Art-Net ArtPoll, sACN 수신 |
+| Yamaha, Allen & Heath, Soundcraft Ui 등 | 같은 대역(/24) TCP 포트 확인, 웹 페이지 제목, MAC 제조사 |
+
+장비가 다른 대역(예: 192.168.0.x vs 192.168.219.x)에 있으면 대부분 보이지 않습니다.
+
 ## 라즈베리파이 새로 설치하기
 
 ### 0. (기존 파이가 있다면) 설정 백업

@@ -197,6 +197,41 @@ class BaseConsoleDriver(ABC):
     def unsupported(self, what: str, target: str = ""):
         print(f"[{self.name}] 미지원 명령: {what} {target}", flush=True)
 
+    # ------------------------------------------------------ 채널 상세 (strip)
+    # 드라이버가 오버라이드한다. 기본은 페이더/뮤트만 있는 스트립.
+    PARAM_OVERRIDES: Dict[str, Dict[str, Any]] = {}
+
+    def strip_keys(self, target: str) -> List[str]:
+        return ["fader", "mute"]
+
+    def strip_schema(self, target: str) -> List[Dict[str, Any]]:
+        from .strip import schema_item
+        items = [schema_item(k, self.PARAM_OVERRIDES.get(k)) for k in self.strip_keys(target)]
+        return [i for i in items if i]
+
+    def request_strip(self, target: str):
+        """스트립의 현재 값을 콘솔에 요청. 값은 emit_param 으로 비동기 도착."""
+
+    def set_param(self, target: str, key: str, value: Any):
+        if key == "fader":
+            return self.handle_fader(target, float(value))
+        if key == "mute":
+            return self.handle_mute(target, 1 if value in (1, True, "1", "true") else 0)
+        self.unsupported(f"param {key}", target)
+
+    def emit_param(self, target: str, key: str, value: Any):
+        self.emit({"type": "mixer_param", "target": target, "key": key, "value": value})
+
+    def request_names(self, targets: List[str]):
+        """채널 이름 일괄 요청 (지원 드라이버만)."""
+
+    def set_meters(self, on: bool):
+        """레벨 미터 스트림 켜기/끄기 (지원 드라이버만)."""
+
+    def emit_meters(self, values: Dict[str, float]):
+        """values: target -> dBFS (-90 이하는 -90)."""
+        self.emit({"type": "mixer_meters", "values": {k: round(max(-90.0, v), 1) for k, v in values.items()}})
+
 
 # ====================================================================== UDP
 class _UDPProto(asyncio.DatagramProtocol):

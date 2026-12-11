@@ -18,14 +18,42 @@ from typing import Optional
 from . import osc
 from .base import UDPConsoleDriver, make_banks, parse_target
 from .faderlaw import db_to_norm, norm_to_db
+from .oscparams import OSCParamMixin
+from .strip import Bool, Codec, FaderDB, Text
+
+_N, _T = Codec(), Text()
+
+
+def _wing_param_map():
+    m = {
+        "name": ("name", _T, "s"), "color": ("col", _N, "i"),
+        "trim": ("in/set/trim", _N, "f"), "invert": ("in/set/inv", Bool(), "i"),
+        "hpf_on": ("flt/lc", Bool(), "i"), "hpf_freq": ("flt/lcf", _N, "f"),
+        "eq_on": ("eq/on", Bool(), "i"),
+        "gate_on": ("gate/on", Bool(), "i"), "gate_thr": ("gate/thr", _N, "f"), "gate_range": ("gate/range", _N, "f"),
+        "dyn_on": ("dyn/on", Bool(), "i"), "dyn_thr": ("dyn/thr", _N, "f"), "dyn_ratio": ("dyn/ratio", _N, "f"),
+        "dyn_attack": ("dyn/att", _N, "f"), "dyn_release": ("dyn/rel", _N, "f"), "dyn_gain": ("dyn/gain", _N, "f"),
+        "pan": ("pan", _N, "f"),
+        "fader": ("fdr", FaderDB(), "f"), "mute": ("mute", Bool(), "i"),
+    }
+    for b in range(1, 5):
+        m[f"eq{b}_freq"] = (f"eq/{b}f", _N, "f")
+        m[f"eq{b}_gain"] = (f"eq/{b}g", _N, "f")
+        m[f"eq{b}_q"] = (f"eq/{b}q", _N, "f")
+    return m
 
 LIB = "/$ctl/lib"
 
 
-class WingDriver(UDPConsoleDriver):
+class WingDriver(OSCParamMixin, UDPConsoleDriver):
     DEFAULT_PORT = 2223
     MODEL_NAME = "Behringer WING"
-    CAPABILITIES = frozenset({"fader", "mute", "recall", "recall_next_prev", "show_list", "feedback_scene"})
+    CAPABILITIES = frozenset({"fader", "mute", "recall", "recall_next_prev", "show_list", "feedback_scene", "strip"})
+    # WING 은 실제 단위(dB/Hz/ms)로 주고받는다. 입력 게인/팬텀은 채널이 아니라 소스(io/in) 쪽이라 트림만 노출.
+    PARAM_MAP = _wing_param_map()
+    SEND_MAP = {"level": ("send/{b}/lvl", FaderDB(), "f"), "on": ("send/{b}/on", Bool(), "i")}
+    PARAM_OVERRIDES = {"hpf_freq": {"max": 2000}, "dyn_release": {"max": 3000}}
+    STRIP_LIMITS = {"ch": 40, "aux": 8, "bus": 16, "mtx": 8, "main": 4, "dca": 16}
     VERIFIED = True  # 명령 형식은 J 님이 실기 검증. 새 비동기 구조 자체는 실기 미검증.
     KEEPALIVE_INTERVAL = 2.0
 
@@ -71,9 +99,29 @@ class WingDriver(UDPConsoleDriver):
         for addr, vals in osc.decode_packet(data):
             self._handle_osc(addr, vals)
 
+    # ---------------------------------------------------- 채널 상세
+    def strip_prefix(self, target):
+        kind, n = parse_target(target)
+        if kind in self.STRIP_LIMITS and 1 <= n <= self.STRIP_LIMITS[kind]:
+            return f"/{kind}/{n}"
+        return None
+
+    def send_buses(self, target):
+        return 16 if target.startswith(("ch/", "aux/")) else 0
+
+    def param_applies(self, target, key):
+        if target.startswith("dca/"):
+            return key in ("name", "color", "fader", "mute")
+        return super().param_applies(target, key)
+
+    def pick_wire_value(self, vals):
+        # 조회 응답은 ,sff / ,sfi (표시 문자열, 0~1, 실제값) -> 실제값. 이름은 ,s
+        return vals[2] if len(vals) >= 3 else vals[-1]
+
     def _handle_osc(self, addr, vals):
         if not vals:
             return
+        self.try_param_reply(addr, vals)
         if addr == f"{LIB}/$shows":
             self.show_list = [v for v in vals if isinstance(v, str) and v]
         elif addr == f"{LIB}/$actshow":

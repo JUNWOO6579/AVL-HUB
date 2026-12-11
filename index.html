@@ -188,6 +188,7 @@
                     <span style="font-size: 13px; font-weight: bold; color: var(--accent-orange);" id="current-cam-label">CAM 1 설정</span>
                     <input type="text" id="ptz-target-name" placeholder="카메라 명칭" style="width: 110px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
                     <input type="text" id="ptz-target-ip" placeholder="IP" style="width: 130px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
+                    <button class="fluent-btn" onclick="openDiscovery('ptz')" title="네트워크에서 카메라 찾기" style="padding: 4px 10px; font-size: 12px;">🔍 찾기</button>
                     <input type="number" id="ptz-target-port" placeholder="포트" style="width: 70px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
                     <select id="ptz-target-proto" title="VISCA 전송 방식" style="padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
                         <option value="raw">VISCA raw (PTZOptics 등)</option>
@@ -366,7 +367,10 @@
         <div id="view-settings" class="view-section">
             <div class="view-header">
                 <div class="view-title">하드웨어 연결 & 통신 설정</div>
-                <button class="fluent-btn primary" onclick="saveConfig()">설정 저장 및 연결 적용</button>
+                <div style="display: flex; gap: 8px;">
+                    <button class="fluent-btn" onclick="openDiscovery()" title="같은 네트워크의 장비를 찾아 IP 를 알려줍니다">🔍 장비 찾기</button>
+                    <button class="fluent-btn primary" onclick="saveConfig()">설정 저장 및 연결 적용</button>
+                </div>
             </div>
             <div class="setting-grid">
                 <div class="form-group">
@@ -431,6 +435,25 @@
             <span class="hub-log-toggle">▲</span>
         </div>
         <div id="hub-log-list" class="hub-log-list"></div>
+    </div>
+
+    <!-- 장비 IP 자동 검색 -->
+    <div id="modal-discovery" class="modal">
+        <div class="modal-content" style="width: 760px; max-width: 94vw; max-height: 86vh; display: flex; flex-direction: column;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <h3 style="font-size: 16px;">🔍 장비 찾기</h3>
+                <div style="display: flex; gap: 6px;">
+                    <button class="fluent-btn" id="disc-rescan" onclick="startDiscovery()">다시 찾기</button>
+                    <button class="fluent-btn" onclick="closeModal('discovery')">닫기</button>
+                </div>
+            </div>
+            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.6; margin-bottom: 10px;">
+                허브와 같은 네트워크(공유기)에 연결된 믹서, 스위처, 카메라, 조명 장비를 찾습니다. 장비는 켜져 있어야 하고, 장비에 제어 명령은 보내지 않습니다.<br>
+                원하는 장비 옆에서 어디에 쓸지 고르고 <b>넣기</b>를 누르면 IP 칸이 채워집니다. 그 다음 <b>저장</b> 버튼을 눌러 주세요.
+            </div>
+            <div id="disc-status" style="font-size: 13px; margin-bottom: 8px;"></div>
+            <div id="disc-list" class="disc-list"></div>
+        </div>
     </div>
 
     <!-- 매크로 편집 전용 모달 -->
@@ -553,4 +576,4 @@
 
     <script src="app.js"></script>
 </body>
-</html>
+</html>

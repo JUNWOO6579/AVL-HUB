@@ -691,3 +691,15 @@ body {
 }
 .setting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; max-width: 1100px; }
 @media (max-width: 900px) { .setting-grid { grid-template-columns: 1fr; } }
+
+/* 장비 찾기 */
+.disc-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 80px; }
+.disc-row { display: flex; align-items: center; gap: 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.disc-row.weak { opacity: 0.75; }
+.disc-kind { flex: 0 0 96px; font-size: 12px; font-weight: bold; color: var(--accent-orange); }
+.disc-ip { flex: 0 0 120px; font-family: monospace; font-size: 14px; font-weight: bold; }
+.disc-info { flex: 1; min-width: 0; font-size: 12px; line-height: 1.4; }
+.disc-info .via { color: var(--text-muted); font-size: 11px; }
+.disc-row select { padding: 4px 6px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px; }
+.disc-row .fluent-btn { padding: 4px 12px; font-size: 12px; }
+.disc-empty { color: var(--text-muted); font-size: 13px; line-height: 1.7; padding: 12px; }

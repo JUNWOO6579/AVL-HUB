@@ -992,6 +992,145 @@ function closeModal(name) {
 }
 
 // =====================================================================
+// 장비 IP 자동 검색 (서버가 네트워크를 훑어 장비 목록을 돌려줌)
+// =====================================================================
+let discoveryMode = null;      // "ptz" 이면 PTZ 카메라 화면에서 연 것
+let discoveryDevices = [];
+let discoveryRunning = false;
+
+const DISC_TARGETS = [
+    { id: "audio", label: "음향 콘솔" },
+    { id: "switcher", label: "비디오 스위처" },
+    { id: "ptz", label: "PTZ 카메라" },
+    { id: "light", label: "조명 콘솔" },
+    { id: "power", label: "순차전원" }
+];
+
+function _escHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function _discDefaultTarget(d) {
+    if (discoveryMode === "ptz") return "ptz";
+    return { mixer: "audio", switcher: "switcher", ptz: "ptz", lighting: "light", streaming: "switcher", video: "switcher", recorder: "switcher" }[d.kind] || "audio";
+}
+
+function openDiscovery(mode) {
+    discoveryMode = mode || null;
+    openModal("discovery");
+    if (!discoveryRunning) startDiscovery();
+}
+
+function startDiscovery() {
+    const status = document.getElementById("disc-status");
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+        if (status) status.textContent = "서버와 연결되어 있지 않아요. 잠시 후 다시 시도해 주세요.";
+        return;
+    }
+    discoveryRunning = true;
+    const btn = document.getElementById("disc-rescan");
+    if (btn) btn.disabled = true;
+    if (status) status.innerHTML = "⏳ 네트워크에서 장비를 찾는 중... (5~10초)";
+    document.getElementById("disc-list").innerHTML = "";
+    ws.send(JSON.stringify({ type: "discover_devices" }));
+}
+
+function renderDiscoveryResult(data) {
+    discoveryRunning = false;
+    const btn = document.getElementById("disc-rescan");
+    if (btn) btn.disabled = false;
+    const status = document.getElementById("disc-status");
+    const list = document.getElementById("disc-list");
+    if (!list) return;
+
+    if (!data.ok) {
+        if (status) status.textContent = data.error || "검색에 실패했어요.";
+        return;
+    }
+    discoveryDevices = data.devices || [];
+    const nets = (data.networks || []).join(", ");
+    if (status) status.innerHTML = `✔ ${discoveryDevices.length}대 발견 <span style="color: var(--text-muted); font-size: 11px;">(허브 주소: ${_escHtml(nets)}, ${data.seconds}초)</span>`;
+    addLog(`장비 찾기: ${discoveryDevices.length}대 발견`, "info");
+
+    if (!discoveryDevices.length) {
+        list.innerHTML = `<div class="disc-empty">찾은 장비가 없어요.<br>
+            · 장비 전원이 켜져 있는지, 허브와 같은 공유기/스위치에 랜선이 꽂혀 있는지 확인해 주세요.<br>
+            · 장비 화면의 네트워크 설정 메뉴에서 IP 를 직접 확인할 수도 있어요.</div>`;
+        return;
+    }
+
+    list.innerHTML = "";
+    discoveryDevices.forEach((d, i) => {
+        const row = document.createElement("div");
+        row.className = "disc-row" + (d.weak ? " weak" : "");
+        const title = [d.vendor, d.model].filter(Boolean).join(" ");
+        const name = d.name && d.name !== d.model ? ` · ${d.name}` : "";
+        const target = _discDefaultTarget(d);
+        const opts = DISC_TARGETS.map(t => `<option value="${t.id}"${t.id === target ? " selected" : ""}>${t.label}</option>`).join("");
+        row.innerHTML = `
+            <div class="disc-kind">${_escHtml(d.kind_label || d.kind)}</div>
+            <div class="disc-ip">${_escHtml(d.ip)}</div>
+            <div class="disc-info">
+                <div>${_escHtml(title || "이름 모름")}${_escHtml(name)}</div>
+                <div class="via">찾은 방법: ${_escHtml(d.via)}${d.mac ? " · MAC " + _escHtml(d.mac) : ""}</div>
+            </div>
+            <select id="disc-target-${i}">${opts}</select>
+            <button class="fluent-btn primary" onclick="applyDiscovered(${i})">넣기</button>`;
+        list.appendChild(row);
+    });
+}
+
+function _flashInput(el) {
+    if (!el) return;
+    el.style.transition = "box-shadow 0.3s";
+    el.style.boxShadow = "0 0 0 2px var(--accent-orange)";
+    setTimeout(() => { el.style.boxShadow = ""; }, 2000);
+}
+
+function applyDiscovered(i) {
+    const d = discoveryDevices[i];
+    const sel = document.getElementById(`disc-target-${i}`);
+    if (!d || !sel) return;
+    const target = sel.value;
+
+    if (target === "ptz") {
+        closeModal("discovery");
+        switchView("ptz");
+        const ipInput = document.getElementById("ptz-target-ip");
+        const portInput = document.getElementById("ptz-target-port");
+        if (ipInput) ipInput.value = d.ip;
+        if (portInput && (d.ports || []).includes(52381)) portInput.value = 52381;
+        _flashInput(ipInput);
+        addLog(`CAM ${activePTZCam} IP 에 ${d.ip} 입력됨 → '카메라 설정 저장'을 눌러 주세요`, "info");
+        return;
+    }
+
+    const fieldId = { audio: "cfg-audio-ip", switcher: "cfg-switcher-ip", light: "cfg-light-ip", power: "cfg-power-ip" }[target];
+    const input = document.getElementById(fieldId);
+    if (input) input.value = d.ip;
+
+    // 기종까지 알아낸 믹서는 제조사/기종 선택도 맞춰 준다
+    if (target === "audio" && d.brand && d.console_type) {
+        const brandSel = document.getElementById("cfg-brand");
+        if (brandSel && CONSOLE_MODELS[d.brand]) {
+            brandSel.value = d.brand;
+            onBrandChange();
+            const modelSel = document.getElementById("cfg-model");
+            if (modelSel && CONSOLE_MODELS[d.brand].some(m => m.id === d.console_type)) {
+                modelSel.value = d.console_type;
+                onModelChange();
+            }
+        }
+    }
+
+    closeModal("discovery");
+    switchView("settings");
+    _flashInput(input);
+    const label = (DISC_TARGETS.find(t => t.id === target) || {}).label || "";
+    addLog(`${label} IP 에 ${d.ip} 입력됨 → '설정 저장 및 연결 적용'을 눌러 주세요`, "info");
+}
+
+// =====================================================================
 // 9. WebSocket 연결 및 데이터 동기화
 // =====================================================================
 // =====================================================================
@@ -1171,6 +1310,9 @@ function connectWS() {
             }
             else if (data.type === "nl_result") {
                 renderNLResult(data);
+            }
+            else if (data.type === "discovery_result") {
+                renderDiscoveryResult(data);
             }
             else if (data.type === "sync_complete") {
                 closeModal("sync-loading");

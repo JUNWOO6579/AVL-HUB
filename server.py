@@ -7,6 +7,8 @@ import threading
 import os
 import websockets
 import datetime
+import hmac
+from urllib.parse import urlparse, parse_qs
 
 # 1초마다 요일/시각을 검사해 등록된 매크로를 실행하는 워커 루프
 last_executed_minute = None
@@ -241,7 +243,7 @@ async def execute_macro_step(macro_data: dict):
         send_power_relay(0, int(power))
 
     if active_driver and snap is not None:
-        active_driver.handle_recall("direct", int(snap))
+        await asyncio.to_thread(active_driver.handle_recall, "direct", int(snap))
         await asyncio.sleep(0.25)
 
     if active_driver:
@@ -254,7 +256,7 @@ async def execute_macro_step(macro_data: dict):
         ptz_ctrl.send_preset(int(ptz_cam), int(ptz_preset), CONFIG["PTZ_CAMERAS"])
 
     if switcher is not None:
-        send_switcher_cut(int(switcher))
+        await asyncio.to_thread(send_switcher_cut, int(switcher))
 
     if lighting is not None:
         send_lighting_cue(lighting)
@@ -262,9 +264,183 @@ async def execute_macro_step(macro_data: dict):
     await broadcast({"type": "system", "log": f"✔ 매크로 실행 완료: {macro_data.get('name', 'Scene')}"})
 
 # ==============================================================================
-# 5. 웹소켓 라우팅
+# 5. 명령 디스패처 및 웹소켓 라우팅
 # ==============================================================================
+# 웹소켓 접속 토큰. 환경변수 AVL_HUB_TOKEN 이 비어 있으면 기존처럼 인증 없이 동작
+AUTH_TOKEN = os.environ.get("AVL_HUB_TOKEN", "").strip()
+
+# 같은 기기(키오스크 패널)에서 온 접속만 허용하는 명령
+LOCAL_ONLY_COMMANDS = {"system_shutdown"}
+
+LOCAL_ADDRS = {"127.0.0.1", "::1", "localhost"}
+
+
+def _client_ip(websocket) -> str:
+    try:
+        return str(websocket.remote_address[0])
+    except Exception:
+        return ""
+
+
+def _request_path(websocket) -> str:
+    # websockets 13+ (asyncio 구현)과 구버전(legacy) 모두 지원
+    req = getattr(websocket, "request", None)
+    if req is not None and getattr(req, "path", None):
+        return req.path
+    return getattr(websocket, "path", "") or ""
+
+
+def _is_authorized(websocket) -> bool:
+    if not AUTH_TOKEN:
+        return True
+    if _client_ip(websocket) in LOCAL_ADDRS:
+        return True
+    query = parse_qs(urlparse(_request_path(websocket)).query)
+    token = (query.get("token") or [""])[0]
+    return hmac.compare_digest(token, AUTH_TOKEN)
+
+
+def _hub_sync_payload(hub_data: dict) -> dict:
+    return {
+        "type": "hub_sync",
+        "switcher": hub_data.get("switcher", DEFAULT_DATA["switcher"]),
+        "switcher_catalog": SUPPORTED_SWITCHERS,
+        "macros": hub_data.get("macros", []),
+        "deck_pages": hub_data.get("deck_pages", DEFAULT_DATA["deck_pages"]),
+        "schedules": hub_data.get("schedules", []),
+    }
+
+
+async def dispatch(data: dict, source: str = "ws", is_local: bool = False, websocket=None):
+    """
+    모든 제어 명령의 단일 진입점.
+    웹 UI, 터치 패널, 스케줄러, (향후) 자연어/LLM 레이어가 같은 경로로 장비를 제어한다.
+    블로킹 드라이버 호출은 asyncio.to_thread 로 이벤트 루프 밖에서 실행한다.
+    """
+    c_type = data.get("type")
+
+    if c_type in LOCAL_ONLY_COMMANDS and not is_local:
+        print(f"[DISPATCH] 원격 접속의 '{c_type}' 명령 거부 (source={source})", flush=True)
+        return
+
+    if c_type == "apply_config":
+        new_conf = data.get("config", {})
+        CONFIG.update(new_conf)
+
+        # 오디오 드라이버 재설정
+        p_val = CONFIG.get("AUDIO_PORT")
+        port = int(p_val) if p_val else None
+        init_audio_driver(CONFIG["AUDIO_TYPE"], CONFIG["AUDIO_IP"], port)
+        if hasattr(active_driver, "start"):
+            await active_driver.start(CONFIG["AUDIO_IP"])
+
+        # 비디오 스위처 재연결
+        await asyncio.to_thread(
+            init_switcher_driver,
+            CONFIG.get("SWITCHER_MODEL", "atem_mini"),
+            CONFIG.get("SWITCHER_IP", "192.168.219.10"),
+        )
+
+        ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
+
+        # 최신 스위처 연결 상태 반영하여 브로드캐스트
+        conf_to_send = dict(CONFIG)
+        conf_to_send["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
+        await broadcast({"type": "sys_config", "config": conf_to_send})
+
+        if active_driver and hasattr(active_driver, "load_metadata"):
+            await active_driver.load_metadata()
+
+        await broadcast({"type": "sync_complete"})
+
+    elif c_type in ("master_macro_by_idx", "run_deck_macro"):
+        m_idx = data.get("macro_idx")
+        all_macros = load_hub_data().get("macros", [])
+        if isinstance(m_idx, int) and 0 <= m_idx < len(all_macros):
+            asyncio.create_task(execute_macro_step(all_macros[m_idx]))
+
+    elif c_type == "master_macro":
+        macro = data.get("macro")
+        if isinstance(macro, dict):
+            asyncio.create_task(execute_macro_step(macro))
+
+    elif c_type in ("update_hub_data", "update_macros"):
+        current_data = load_hub_data()
+        new_macros = data.get("macros", current_data.get("macros", []))
+        new_pages = data.get("deck_pages", current_data.get("deck_pages", DEFAULT_DATA["deck_pages"]))
+        new_switcher = data.get("switcher", current_data.get("switcher", DEFAULT_DATA["switcher"]))
+
+        print(f"[서버] update_hub_data 수신: 스위처 {new_switcher.get('model')} ({new_switcher.get('ip')})", flush=True)
+
+        if new_switcher.get("model") != CONFIG.get("SWITCHER_MODEL") or new_switcher.get("ip") != CONFIG.get("SWITCHER_IP"):
+            await asyncio.to_thread(
+                init_switcher_driver,
+                new_switcher.get("model", "atem_mini"),
+                new_switcher.get("ip", "192.168.219.10"),
+            )
+
+        # 다른 키(console_options 등)를 지우지 않도록 기존 데이터에 덮어쓴다
+        current_data.update({
+            "switcher": new_switcher,
+            "macros": new_macros,
+            "deck_pages": new_pages,
+        })
+        save_hub_data(current_data)
+        await broadcast(_hub_sync_payload(current_data))
+
+    elif c_type == "update_schedules":
+        current_data = load_hub_data()
+        current_data["schedules"] = data.get("schedules", [])
+        save_hub_data(current_data)
+        await broadcast(_hub_sync_payload(current_data))
+
+    elif c_type == "recall":
+        if active_driver:
+            await asyncio.to_thread(active_driver.handle_recall, data.get("action"), data.get("num"), data.get("target"))
+
+    elif c_type == "fader":
+        if active_driver:
+            val = float(data.get("value", 0.0))
+            active_driver.handle_fader(str(data.get("target")), val)
+
+    elif c_type == "mute":
+        if active_driver:
+            m_val = int(data.get("value", 0))
+            active_driver.handle_mute(str(data.get("target")), m_val)
+
+    elif c_type == "ptz":
+        cam = int(data.get("cam", 1))
+        preset = int(data.get("preset", 1))
+        ptz_ctrl.send_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
+
+    elif c_type == "switcher":
+        ch = int(data.get("channel", 1))
+        await asyncio.to_thread(send_switcher_cut, ch)
+
+    elif c_type == "lighting":
+        send_lighting_cue(float(data.get("cue")))
+
+    elif c_type == "power":
+        send_power_relay(int(data.get("channel")), int(data.get("state")))
+
+    elif c_type and c_type.startswith("mixer_"):
+        # 채널 상세 화면 (mixer.html): 게인/EQ/다이내믹스/센드/미터
+        await handle_mixer_message(active_driver, data, websocket)
+
+    elif c_type == "system_shutdown":
+        os.system("sudo shutdown -h now")
+
+    else:
+        print(f"[DISPATCH] 알 수 없는 명령 무시: {c_type} (source={source})", flush=True)
+
+
 async def ws_handler(websocket):
+    if not _is_authorized(websocket):
+        print(f"[WS 거부] 토큰 불일치: {_client_ip(websocket)}", flush=True)
+        await websocket.close(code=4401, reason="unauthorized")
+        return
+
+    is_local = _client_ip(websocket) in LOCAL_ADDRS
     connected_clients.add(websocket)
     print(f"[WS 접속] 클라이언트 연결됨. 현재 총 접속 수: {len(connected_clients)}", flush=True)
     try:
@@ -275,15 +451,7 @@ async def ws_handler(websocket):
             "config": conf_payload
         }))
 
-        hub_data = load_hub_data()
-        await websocket.send(json.dumps({
-            "type": "hub_sync",
-            "macros": hub_data.get("macros", []),
-            "deck_pages": hub_data.get("deck_pages", DEFAULT_DATA["deck_pages"]),
-            "schedules": hub_data.get("schedules", []),
-            "switcher": hub_data.get("switcher", DEFAULT_DATA["switcher"]),
-            "switcher_catalog": SUPPORTED_SWITCHERS
-        }))
+        await websocket.send(json.dumps(_hub_sync_payload(load_hub_data())))
 
         if active_driver and hasattr(active_driver, "load_metadata"):
             await active_driver.load_metadata()
@@ -292,121 +460,13 @@ async def ws_handler(websocket):
 
         async for msg in websocket:
             print(f"[WS 수신 Raw] {msg[:100]}...", flush=True)
-            data = json.loads(msg)
-            c_type = data.get("type")
-
-            if c_type == "apply_config":
-                new_conf = data.get("config", {})
-                CONFIG.update(new_conf)
-
-                # 오디오 드라이버 재설정
-                p_val = CONFIG.get("AUDIO_PORT")
-                port = int(p_val) if p_val else None
-                init_audio_driver(CONFIG["AUDIO_TYPE"], CONFIG["AUDIO_IP"], port)
-                if hasattr(active_driver, "start"):
-                    await active_driver.start(CONFIG["AUDIO_IP"])
-
-                # 비디오 스위처 재연결
-                init_switcher_driver(CONFIG.get("SWITCHER_MODEL", "atem_mini"), CONFIG.get("SWITCHER_IP", "192.168.219.10"))
-
-                ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
-                
-                # 최신 스위처 연결 상태 반영하여 브로드캐스트
-                conf_to_send = dict(CONFIG)
-                conf_to_send["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
-                await broadcast({"type": "sys_config", "config": conf_to_send})
-
-                if active_driver and hasattr(active_driver, "load_metadata"):
-                    await active_driver.load_metadata()
-
-                await broadcast({"type": "sync_complete"})
-
-            elif c_type in ("master_macro_by_idx", "run_deck_macro"):
-                m_idx = data.get("macro_idx")
-                current_data = load_hub_data()
-                all_macros = current_data.get("macros", [])
-                if m_idx is not None and 0 <= m_idx < len(all_macros):
-                    asyncio.create_task(execute_macro_step(all_macros[m_idx]))
-
-            elif c_type == "master_macro":
-                asyncio.create_task(execute_macro_step(data.get("macro")))
-
-            elif c_type in ("update_hub_data", "update_macros"):
-                current_data = load_hub_data()
-                new_macros = data.get("macros", current_data.get("macros", []))
-                new_pages = data.get("deck_pages", current_data.get("deck_pages", DEFAULT_DATA["deck_pages"]))
-                new_switcher = data.get("switcher", current_data.get("switcher", DEFAULT_DATA["switcher"]))
-
-                print(f"[서버] update_hub_data 수신: 스위처 {new_switcher.get('model')} ({new_switcher.get('ip')})", flush=True)
-
-                if new_switcher.get("model") != CONFIG.get("SWITCHER_MODEL") or new_switcher.get("ip") != CONFIG.get("SWITCHER_IP"):
-                    init_switcher_driver(new_switcher.get("model", "atem_mini"), new_switcher.get("ip", "192.168.219.10"))
-
-                # 다른 키(console_options 등)를 지우지 않도록 기존 데이터에 덮어쓴다
-                current_data.update({
-                    "switcher": new_switcher,
-                    "macros": new_macros,
-                    "deck_pages": new_pages,
-                })
-                save_hub_data(current_data)
-
-                await broadcast({
-                    "type": "hub_sync",
-                    "switcher": new_switcher,
-                    "switcher_catalog": SUPPORTED_SWITCHERS,
-                    "macros": new_macros,
-                    "deck_pages": new_pages,
-                    "schedules": current_data.get("schedules", [])
-                })
-
-            elif c_type == "update_schedules":
-                current_data = load_hub_data()
-                current_data["schedules"] = data.get("schedules", [])
-                save_hub_data(current_data)
-                await broadcast({
-                    "type": "hub_sync",
-                    "switcher": current_data.get("switcher", DEFAULT_DATA["switcher"]),
-                    "switcher_catalog": SUPPORTED_SWITCHERS,
-                    "macros": current_data.get("macros", []),
-                    "deck_pages": current_data.get("deck_pages", DEFAULT_DATA["deck_pages"]),
-                    "schedules": current_data["schedules"]
-                })
-
-            elif c_type == "recall":
-                if active_driver:
-                    active_driver.handle_recall(data.get("action"), data.get("num"), data.get("target"))
-                    
-            elif c_type == "fader":
-                if active_driver:
-                    val = float(data.get("value", 0.0))
-                    active_driver.handle_fader(str(data.get("target")), val)
-
-            elif c_type == "mute":
-                if active_driver:
-                    m_val = int(data.get("value", 0))
-                    active_driver.handle_mute(str(data.get("target")), m_val)
-
-            elif c_type == "ptz":
-                cam = int(data.get("cam", 1))
-                preset = int(data.get("preset", 1))
-                ptz_ctrl.send_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
-
-            elif c_type == "switcher":
-                ch = int(data.get("channel", 1))
-                send_switcher_cut(ch)
-
-            elif c_type == "lighting":
-                send_lighting_cue(float(data.get("cue")))
-
-            elif c_type == "power":
-                send_power_relay(int(data.get("channel")), int(data.get("state")))
-
-            elif c_type and c_type.startswith("mixer_"):
-                # 채널 상세 화면 (mixer.html): 게인/EQ/다이내믹스/센드/미터
-                await handle_mixer_message(active_driver, data, websocket)
-
-            elif c_type == "system_shutdown":
-                os.system("sudo shutdown -h now")
+            try:
+                data = json.loads(msg)
+                if isinstance(data, dict):
+                    await dispatch(data, source="ws", is_local=is_local, websocket=websocket)
+            except Exception as e:
+                # 명령 하나가 실패해도 연결은 유지
+                print(f"[WS 명령 오류] {e}", flush=True)
 
     except Exception as e:
         print(f"[WS ERROR] {e}", flush=True)

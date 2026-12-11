@@ -1,130 +1,187 @@
-import asyncio
-from typing import Optional, Dict
-from pythonosc.dispatcher import Dispatcher
-from pythonosc.osc_server import AsyncIOOSCUDPServer
-from pythonosc.udp_client import SimpleUDPClient
-from .base import BaseConsoleDriver
+"""
+Behringer X32 / Midas M32 (UDP 10023) 와 X Air XR12/16/18, Midas MR12/18 (UDP 10024).
 
-class X32Driver(BaseConsoleDriver):
-    def __init__(self, target_ip: str = "192.168.219.107", port: int = 10023):
-        super().__init__(target_ip=target_ip, port=port, name="Behringer X32")
-        self.client: Optional[SimpleUDPClient] = None
-        self.server_task: Optional[asyncio.Task] = None
-        self.keep_alive_task: Optional[asyncio.Task] = None
-        self.show_name: str = "Default Show"
-        self.snapshots: Dict[int, str] = {}
+두 계열은 같은 OSC 문법을 쓰고 경로만 조금 다르다.
+  - /xremote 를 10초 안에 다시 보내야 변경 알림을 계속 받는다 (5초마다 전송).
+  - 믹서는 '보낸 포트'로 답장한다. 예전 드라이버는 SimpleUDPClient(임의 포트)로 보내고
+    10023 에서 듣고 있어서 피드백/씬 이름이 들어오지 않았다. 이제 같은 소켓으로 송수신.
+  - 페이더 값은 0.0~1.0 (믹서 자체 페이더 법칙) 이라 UI 값을 그대로 보낸다.
+  - 뮤트는 'on' 파라미터 (1=소리남, 0=뮤트) 라 반대로 보낸다.
+"""
+import re
+from typing import Optional
 
-    async def start(self, target_ip: Optional[str] = None):
-        if target_ip:
-            self.target_ip = target_ip
+from . import osc
+from .base import UDPConsoleDriver, make_banks, parse_target
 
-        self.client = SimpleUDPClient(self.target_ip, self.port)
-        self.running = True
 
-        dispatcher = Dispatcher()
-        dispatcher.map("/ch/*/mix/fader", self._on_fdr)
-        dispatcher.map("/ch/*/mix/on", self._on_mute)
-        dispatcher.map("/main/st/mix/fader", self._on_main)
-        dispatcher.map("/-show/name", self._on_show)
-        dispatcher.map("/-stat/show/showfile/scene/*/name", self._on_scene)
+class X32Driver(UDPConsoleDriver):
+    DEFAULT_PORT = 10023
+    MODEL_NAME = "Behringer X32 / Midas M32"
+    CAPABILITIES = frozenset({"fader", "mute", "recall", "feedback", "scene_names"})
+    KEEPALIVE_INTERVAL = 5.0
+    SCENE_COUNT = 100  # X32 씬 000~099
 
-        try:
-            server = AsyncIOOSCUDPServer(("0.0.0.0", self.port), dispatcher, asyncio.get_event_loop())
-            self.server_task = asyncio.create_task(server.create_serve_endpoint())
-        except Exception:
-            pass
+    def __init__(self, target_ip="192.168.219.107", port=None, name=None, options=None):
+        super().__init__(target_ip, port, name, options)
 
-        self.keep_alive_task = asyncio.create_task(self._keep_alive_loop())
-        await self.load_metadata()
+    # 대상 -> OSC 경로 (페이더, 온) ---------------------------------------
+    def path(self, target):
+        kind, n = parse_target(target)
+        if kind == "ch":
+            return f"/ch/{n:02d}/mix"
+        if kind in ("aux", "auxin"):
+            return f"/auxin/{n:02d}/mix"
+        if kind in ("bus", "mix"):
+            return f"/bus/{n:02d}/mix"
+        if kind == "mtx":
+            return f"/mtx/{n:02d}/mix"
+        if kind == "main":
+            return "/main/st/mix" if n == 1 else "/main/m/mix"
+        if kind == "dca":
+            return f"/dca/{n}"
+        return None
 
-    def stop(self):
-        self.running = False
-        if self.keep_alive_task:
-            self.keep_alive_task.cancel()
+    def banks(self):
+        return make_banks(32, [("aux", "AUX IN", 8), ("bus", "BUS", 16), ("dca", "DCA", 8), ("main", "MAIN L/R", 1)])
 
-    async def _keep_alive_loop(self):
-        while self.running:
-            if self.client:
-                self.client.send_message("/xremote", [])
-            await asyncio.sleep(5)
+    # --------------------------------------------------------------- I/O
+    def _send(self, addr, args=()):
+        self.send(osc.encode(addr, args))
 
-    def _on_show(self, address: str, *args):
-        if args and str(args[0]).strip():
-            self.show_name = str(args[0])
-            self._broadcast_metadata()
+    def keepalive(self):
+        self._send("/xremote")
 
-    def _on_scene(self, address: str, *args):
-        if not args:
-            return
-        name = str(args[0]).strip()
-        parts = address.strip("/").split("/")
-        try:
-            scene_idx = int(parts[-2])
+    async def on_connected_once(self):
+        self.keepalive()
+        await self.load_metadata()  # 우선 빈 목록으로 UI 를 띄우고
+        self.request_names()        # 이름이 들어오는 대로 갱신
+
+    def request_names(self):
+        self._send("/-show/name")
+        for i in range(self.SCENE_COUNT):
+            self._send(f"/-show/showfile/scene/{i:03d}/name")
+
+    def on_datagram(self, data):
+        changed = False
+        for addr, vals in osc.decode_packet(data):
+            changed |= self.on_osc(addr, vals)
+        if changed:
+            self.schedule_metadata()
+
+    def _target_from_path(self, addr):
+        m = re.match(r"^/(ch|auxin|bus|mtx)/(\d+)/mix/(fader|on)$", addr)
+        if m:
+            kind = {"auxin": "aux"}.get(m.group(1), m.group(1))
+            return f"{kind}/{int(m.group(2))}", m.group(3)
+        m = re.match(r"^/dca/(\d+)/(fader|on)$", addr)
+        if m:
+            return f"dca/{int(m.group(1))}", m.group(2)
+        m = re.match(r"^/(main/st|lr)/mix/(fader|on)$", addr)
+        if m:
+            return "main/1", m.group(2)
+        return None, None
+
+    def on_osc(self, addr, vals) -> bool:
+        """True 를 돌려주면 메타데이터를 다시 브로드캐스트."""
+        if not vals:
+            return False
+        target, leaf = self._target_from_path(addr)
+        if target:
+            if leaf == "fader":
+                self.emit_fader(target, float(vals[0]))
+            else:
+                self.emit_mute(target, int(vals[0]) == 0)
+            return False
+        if addr == "/-show/name":
+            self.show_name = str(vals[0]) or self.show_name
+            return True
+        m = re.match(r"^/-show/showfile/scene/(\d+)/name$", addr)
+        if m:
+            name = str(vals[0]).strip()
             if name:
-                self.snapshots[scene_idx] = name
-                self._broadcast_metadata()
-        except Exception:
-            pass
+                self.snapshots[int(m.group(1)) + 1] = name  # UI 는 1부터
+                return True
+        return False
 
-    async def load_metadata(self):
-        if not self.client:
+    # ---------------------------------------------------------- 제어
+    def handle_fader(self, target, val):
+        p = self.path(target)
+        if not p:
+            return self.unsupported("fader", target)
+        self._send(f"{p}/fader", [max(0.0, min(1.0, float(val)))])
+
+    def handle_mute(self, target, val):
+        p = self.path(target)
+        if not p:
+            return self.unsupported("mute", target)
+        self._send(f"{p}/on", [0 if int(val) == 1 else 1])
+
+    def handle_recall(self, action, num=None, target=None):
+        idx = self._resolve_idx(action, num)
+        if idx is None:
             return
-        self.snapshots.clear()
-        self.client.send_message("/-show/name", "")
-        for idx in range(1, 21):
-            self.client.send_message(f"/-stat/show/showfile/scene/{idx:03d}/name", "")
-            await asyncio.sleep(0.03)
+        self._send("/-action/goscene", [idx - 1])  # X32 씬 번호는 0부터
+        self.current_idx = idx
+        self.current_name = self.snapshots.get(idx, "")
+        self.emit_scene()
 
-    def _on_fdr(self, address: str, *args):
-        val = float(args[0]) if args else 0.0
-        ch_num = int(address.strip("/").split("/")[1])
-        if self.broadcast:
-            self.broadcast({"type": "fader", "target": f"ch/{ch_num}", "value": round(val, 3)})
+    def _resolve_idx(self, action, num) -> Optional[int]:
+        if action in ("next", "prev"):
+            cur = self.current_idx or 1
+            return max(1, cur + (1 if action == "next" else -1))
+        return int(num) if num is not None else None
 
-    def _on_mute(self, address: str, *args):
-        on_val = int(args[0]) if args else 1
-        mute_val = 0 if on_val == 1 else 1
-        ch_num = int(address.strip("/").split("/")[1])
-        if self.broadcast:
-            self.broadcast({"type": "mute", "target": f"ch/{ch_num}", "value": mute_val})
 
-    def _on_main(self, address: str, *args):
-        val = float(args[0]) if args else 0.0
-        if self.broadcast:
-            self.broadcast({"type": "fader", "target": "main/1", "value": round(val, 3)})
+class XAirDriver(X32Driver):
+    DEFAULT_PORT = 10024
+    MODEL_NAME = "Behringer X Air / Midas MR"
+    SCENE_COUNT = 64  # 스냅샷 01~64
 
-    def handle_fader(self, target: str, val: float):
-        if not self.client:
+    def path(self, target):
+        kind, n = parse_target(target)
+        if kind == "ch":
+            return f"/ch/{n:02d}/mix"
+        if kind in ("bus", "aux", "mix"):
+            return f"/bus/{n}/mix"
+        if kind == "main":
+            return "/lr/mix"
+        if kind == "dca":
+            return f"/dca/{n}"
+        return None
+
+    def banks(self):
+        return make_banks(16, [("bus", "BUS", 6), ("dca", "DCA", 4), ("main", "MAIN L/R", 1)])
+
+    def _target_from_path(self, addr):
+        m = re.match(r"^/bus/(\d+)/mix/(fader|on)$", addr)
+        if m:
+            return f"bus/{int(m.group(1))}", m.group(2)
+        return super()._target_from_path(addr)
+
+    def request_names(self):
+        for i in range(1, self.SCENE_COUNT + 1):
+            self._send(f"/-snap/{i:02d}/name")
+
+    def on_osc(self, addr, vals):
+        m = re.match(r"^/-snap/(\d+)/name$", addr)
+        if m and vals:
+            name = str(vals[0]).strip()
+            if name:
+                self.snapshots[int(m.group(1))] = name
+                return True
+            return False
+        return super().on_osc(addr, vals)
+
+    def handle_recall(self, action, num=None, target=None):
+        idx = self._resolve_idx(action, num)
+        if idx is None:
             return
-        level = max(0.0, min(1.0, float(val)))
-        if target.startswith("ch/"):
-            ch = int(target.split("/")[1])
-            self.client.send_message(f"/ch/{ch:02d}/mix/fader", level)
-        elif target.startswith("main/"):
-            self.client.send_message("/main/st/mix/fader", level)
+        self._send("/-snap/load", [idx])  # X Air 스냅샷은 1부터
+        self.current_idx = idx
+        self.current_name = self.snapshots.get(idx, "")
+        self.emit_scene()
 
-    def handle_mute(self, target: str, val: int):
-        if not self.client:
-            return
-        on_val = 0 if int(val) == 1 else 1
-        if target.startswith("ch/"):
-            ch = int(target.split("/")[1])
-            self.client.send_message(f"/ch/{ch:02d}/mix/on", on_val)
-        elif target.startswith("main/"):
-            self.client.send_message("/main/st/mix/on", on_val)
 
-    def handle_recall(self, action: str, num: Optional[int] = None, target: Optional[str] = None):
-        if not self.client or num is None:
-            return
-        idx = int(num)
-        self.client.send_message("/-action/loadscene", idx)
-        if self.broadcast:
-            self.broadcast({"type": "system", "action": "recall_done", "target": action, "num": idx})
-
-    def _broadcast_metadata(self):
-        if self.broadcast:
-            self.broadcast({
-                "type": "metadata",
-                "show_name": self.show_name,
-                "snapshots": [{"id": k, "name": v} for k, v in sorted(self.snapshots.items())]
-            })
+# 이전 이름 호환
+XR18Driver = XAirDriver

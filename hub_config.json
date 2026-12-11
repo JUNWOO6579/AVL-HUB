@@ -168,5 +168,37 @@
       "time": "18:00",
       "macro_idx": 5
     }
-  ]
+  ],
+  "console_options": {
+    "WING": {
+      "snapshot_names": [
+        "260903 SNAP",
+        "260903 SNAP3",
+        "260903 SNAP2"
+      ]
+    },
+    "SQ": {
+      "midi_channel": 1
+    },
+    "dLive": {
+      "midi_channel": 1
+    },
+    "Ui": {
+      "show": "Default",
+      "snapshot_names": []
+    },
+    "GENERIC_OSC": {
+      "fader": "/ch/{n}/fader",
+      "fader_type": "norm",
+      "mute": "/ch/{n}/mute",
+      "mute_on": 1,
+      "mute_off": 0,
+      "recall": "/scene/recall",
+      "recall_offset": 0,
+      "paths": {
+        "main": "/main",
+        "dca": "/dca/{n}"
+      }
+    }
+  }
 }

@@ -978,6 +978,71 @@ function closeModal(name) {
 // =====================================================================
 // 9. WebSocket 연결 및 데이터 동기화
 // =====================================================================
+// =====================================================================
+// 자연어 명령 (미리보기 -> 실행)
+// =====================================================================
+let currentNLPlanId = null;
+
+function escapeHtml(str) {
+    return String(str ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function previewNL() {
+    const input = document.getElementById("nl-input");
+    const text = input ? input.value.trim() : "";
+    if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+    currentNLPlanId = null;
+    const box = document.getElementById("nl-plan");
+    box.style.display = "block";
+    box.innerHTML = `<div class="nl-meta">해석 중...</div>`;
+    ws.send(JSON.stringify({ type: "nl_preview", text: text }));
+}
+
+function renderNLPlan(plan) {
+    const box = document.getElementById("nl-plan");
+    if (!box) return;
+    currentNLPlanId = plan.plan_id || null;
+    const srcLabel = plan.source === "llm" ? "LLM 해석" : "규칙 해석";
+    let html = `<div class="nl-meta">"${escapeHtml(plan.text)}" · ${srcLabel} · 아직 장비에 보내지 않았어요</div>`;
+    if (plan.steps && plan.steps.length) {
+        html += `<ol>${plan.steps.map(s => `<li>${escapeHtml(s)}</li>`).join("")}</ol>`;
+    }
+    if (plan.clarify) html += `<div class="nl-clarify">❓ ${escapeHtml(plan.clarify)}</div>`;
+    (plan.errors || []).forEach(e => { html += `<div class="nl-err">⚠ ${escapeHtml(e)}</div>`; });
+    html += `<div class="nl-actions">`;
+    if (currentNLPlanId) html += `<button class="fluent-btn primary" onclick="executeNL()">실행</button>`;
+    html += `<button class="fluent-btn" onclick="cancelNL()">${currentNLPlanId ? "취소" : "닫기"}</button></div>`;
+    box.innerHTML = html;
+}
+
+function executeNL() {
+    if (!currentNLPlanId || !ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "nl_execute", plan_id: currentNLPlanId }));
+    currentNLPlanId = null;
+    const btns = document.querySelector("#nl-plan .nl-actions");
+    if (btns) btns.innerHTML = `<span class="nl-meta">실행 중...</span>`;
+}
+
+function renderNLResult(res) {
+    const btns = document.querySelector("#nl-plan .nl-actions");
+    if (!btns) return;
+    if (res.ok) {
+        btns.innerHTML = `<span class="nl-done">✔ ${res.executed.length}개 동작 실행 완료</span>
+            <button class="fluent-btn" onclick="cancelNL()">닫기</button>`;
+        const input = document.getElementById("nl-input");
+        if (input) input.value = "";
+    } else {
+        btns.innerHTML = `<span class="nl-err">⚠ ${escapeHtml(res.error)}</span>
+            <button class="fluent-btn" onclick="cancelNL()">닫기</button>`;
+    }
+}
+
+function cancelNL() {
+    currentNLPlanId = null;
+    const box = document.getElementById("nl-plan");
+    if (box) { box.style.display = "none"; box.innerHTML = ""; }
+}
+
 // 서버에 AVL_HUB_TOKEN 이 설정된 경우 원격 접속에 필요한 토큰
 // 최초 1회 ?token=XXXX 로 접속하면 이 기기에 저장된다
 function getHubToken() {
@@ -1076,6 +1141,12 @@ function connectWS() {
             }
             else if (data.type === "console_status") {
                 updateConsoleStatus(data.connected, data.model);
+            }
+            else if (data.type === "nl_plan") {
+                renderNLPlan(data);
+            }
+            else if (data.type === "nl_result") {
+                renderNLResult(data);
             }
             else if (data.type === "sync_complete") {
                 closeModal("sync-loading");

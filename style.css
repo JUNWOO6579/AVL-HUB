@@ -257,6 +257,34 @@ body {
 }
 .fluent-btn.primary:hover, .fluent-btn.active:hover { background: #1084d9; }
 
+/* 자연어 명령 미리보기 */
+.nl-box {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 16px;
+}
+.nl-row { display: flex; gap: 8px; }
+.nl-row input {
+    flex: 1;
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    color: var(--text-main);
+    padding: 10px 12px;
+    font-size: 14px;
+    outline: none;
+}
+.nl-row input:focus { border-color: var(--accent); }
+.nl-plan { margin-top: 12px; font-size: 13px; }
+.nl-plan .nl-meta { color: var(--text-muted); font-size: 12px; margin-bottom: 8px; }
+.nl-plan ol { margin: 0 0 10px 20px; padding: 0; line-height: 1.8; }
+.nl-plan .nl-err { color: var(--accent-orange); margin: 4px 0; }
+.nl-plan .nl-clarify { color: var(--text-main); margin: 4px 0; }
+.nl-plan .nl-actions { display: flex; gap: 8px; margin-top: 8px; }
+.nl-plan .nl-done { color: var(--accent-green); }
+
 /* 5. 씬 매크로 카드 그리드 */
 .macro-grid {
     display: grid;

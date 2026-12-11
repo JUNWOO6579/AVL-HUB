@@ -118,6 +118,16 @@
                 <span id="active-info" style="font-size: 13px; color: var(--accent);">연결 대기 중...</span>
                 <span id="console-status" style="font-size: 13px; margin-left: 12px; color: var(--text-dim, #888);">CONSOLE: -</span>
             </div>
+            <!-- 자연어 명령: 미리보기로 확인한 뒤 실행 -->
+            <div class="nl-box">
+                <div class="nl-row">
+                    <input id="nl-input" type="text" maxlength="300" autocomplete="off"
+                        placeholder="자연어 명령 (예: 스피치 준비 / 2번 카메라 3번 프리셋 하고 보컬 꺼)"
+                        onkeydown="if (event.key === 'Enter') { event.preventDefault(); previewNL(); }">
+                    <button class="fluent-btn primary" id="nl-preview-btn" onclick="previewNL()">미리보기</button>
+                </div>
+                <div id="nl-plan" class="nl-plan" style="display: none;"></div>
+            </div>
             <div class="macro-grid" id="macro-container"></div>
         </div>
 

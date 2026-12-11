@@ -1,0 +1,101 @@
+# AVL 허브
+
+음향(디지털 믹서), 영상(ATEM 등 스위처, PTZ 카메라), 조명을 IP로 묶어 한 화면에서 제어하는 허브입니다.
+라즈베리파이에서 `server.py` 가 돌고, 관리자 화면(`index.html`)과 터치 패널(`panel.html`)을 브라우저로 엽니다.
+
+- 관리자 화면: `http://<파이IP>:8080/index.html`
+- 터치 패널: `http://<파이IP>:8080/panel.html`
+- 지원 믹서: [docs/MIXERS.md](docs/MIXERS.md)
+
+## 라즈베리파이 새로 설치하기
+
+### 0. (기존 파이가 있다면) 설정 백업
+
+장비 IP, 매크로, 스케줄 등 현장에서 바꾼 값은 모두 `hub_config.json` 한 파일에 있습니다.
+SD 카드를 다시 굽기 전에 이 파일만 복사해 두세요.
+
+- SSH 가 된다면 PC 에서: `scp <사용자>@<파이IP>:~/master_hub/hub_config.json .`
+  (설치 위치가 다르면 경로를 바꿔 주세요. 이 스크립트로 설치했다면 `~/avl-hub/hub_config.json`)
+- 비밀번호를 잊었다면 SD 카드를 리눅스 PC 나 리더기에 꽂아 `rootfs` 파티션의
+  `/home/<사용자>/master_hub/hub_config.json` 을 복사합니다. (윈도우는 `rootfs` 가 보이지 않을 수 있습니다)
+
+### 1. Raspberry Pi Imager 로 SD 카드 굽기
+
+1. PC 에 [Raspberry Pi Imager](https://www.raspberrypi.com/software/) 를 설치하고 실행합니다.
+2. **장치**: 사용하는 파이 모델 (예: Raspberry Pi 4 / 5)
+3. **운영체제**: `Raspberry Pi OS (other)` → **Raspberry Pi OS Lite (64-bit)** 권장
+   (데스크톱 버전도 되지만, 설치 스크립트가 데스크톱 로그인 화면을 끄고 터치 패널로 부팅하게 바꿉니다)
+4. **저장소**: SD 카드 선택 → 다음
+5. **OS 커스터마이징 → 설정 편집**에서
+   - 호스트 이름: 예) `avlhub` (나중에 `avlhub.local` 로 접속 가능)
+   - 사용자 이름 / 비밀번호: 이번에는 꼭 메모해 두세요
+   - 무선 LAN: Wi-Fi 이름, 비밀번호, 국가 `KR` (유선 LAN 을 쓰면 생략 가능)
+   - 로케일: 시간대 `Asia/Seoul`, 키보드 `us`
+   - **서비스 탭 → SSH 사용** 체크 (비밀번호 인증)
+6. 저장 → 예 → 굽기가 끝나면 SD 카드를 파이에 꽂고 전원을 켭니다. 첫 부팅은 1~2분 걸립니다.
+
+### 2. 설치 스크립트 실행
+
+PC 에서 SSH 로 접속합니다.
+
+```bash
+ssh <사용자>@avlhub.local
+```
+
+파이에서 한 줄 실행:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh | bash
+```
+
+백업해 둔 설정을 같이 복원하려면, 먼저 PC 에서 파일을 파이로 보낸 뒤
+
+```bash
+# PC 에서
+scp hub_config.json <사용자>@avlhub.local:~/
+# 파이에서
+curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh | bash -s -- --config ~/hub_config.json
+```
+
+설치가 끝나면 `sudo reboot` 로 재부팅합니다. 부팅되면 터치 화면에 패널이 자동으로 뜹니다.
+
+### 설치 스크립트가 하는 일
+
+1. 패키지 설치: git, python3-venv, cage(키오스크용 Wayland), chromium, 한글 폰트
+2. 사용자를 `dialout`(PTZ 시리얼), `video`, `render`, `input` 그룹에 추가
+3. 저장소를 `~/avl-hub` 에 받기 (이미 있으면 최신으로 업데이트, `hub_config.json` 은 유지)
+4. `~/avl-hub/.venv` 가상환경에 `requirements.txt` 설치 (websockets, python-osc, PyATEMMax, pyserial)
+5. `/etc/avl-hub.env` 환경 설정 파일 생성 (토큰, LLM 주소)
+6. `avl-hub.service`: 부팅 시 `server.py` 실행, 죽으면 3초 후 자동 재시작
+7. `avl-kiosk.service`: 부팅 시 tty1 에서 cage + chromium 으로 `panel.html` 전체화면
+
+여러 번 실행해도 안전합니다. **코드 업데이트도 같은 명령을 다시 실행**하면 됩니다.
+업데이트할 때마다 기존 `hub_config.json` 은 `~/avl-hub-backups/` 에 날짜별로 백업됩니다.
+
+### 옵션
+
+`curl ... | bash -s -- <옵션>` 또는 `bash ~/avl-hub/install.sh <옵션>`
+
+| 옵션 | 설명 |
+|---|---|
+| `--config FILE` | 백업한 `hub_config.json` 복원 |
+| `--token TOKEN` | 웹소켓 접속 토큰(`AVL_HUB_TOKEN`) 설정. 터치 패널에는 자동으로 적용됨 |
+| `--llm-url URL` | 자연어 명령용 LLM 서버 (예: `http://192.168.219.50:11434`) |
+| `--llm-api ollama\|openai` | LLM 서버 종류 |
+| `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:8b`) |
+| `--no-kiosk` | 터치 패널 자동 실행 없이 서버만 설치 |
+| `--dir DIR` | 설치 위치 (기본 `~/avl-hub`) |
+| `--branch NAME` | 받을 브랜치 (기본 `main`) |
+
+토큰이나 LLM 주소는 나중에 `sudo nano /etc/avl-hub.env` 로 고친 뒤
+`sudo systemctl restart avl-hub avl-kiosk` 하면 됩니다.
+
+### 자주 쓰는 명령
+
+```bash
+sudo systemctl status avl-hub        # 서버 상태
+journalctl -u avl-hub -f             # 서버 로그 실시간
+sudo systemctl restart avl-hub       # 서버 재시작
+sudo systemctl restart avl-kiosk     # 터치 패널 다시 띄우기
+sudo systemctl disable --now avl-kiosk   # 터치 패널 자동 실행 끄기
+```

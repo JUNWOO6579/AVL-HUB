@@ -168,7 +168,9 @@ def init_audio_driver(console_type: str, ip: str, port: int = None):
     if port:
         CONFIG["AUDIO_PORT"] = port
 
-    active_driver = create_console_driver(console_type, ip, CONFIG["AUDIO_PORT"])
+    # 콘솔별 추가 설정(스냅샷 이름, MIDI 채널, Generic OSC 주소 등)은 hub_config.json 의 console_options
+    options = load_hub_data().get("console_options", {}).get(console_type, {})
+    active_driver = create_console_driver(console_type, ip, CONFIG["AUDIO_PORT"], options)
     active_driver.bind_broadcast(sync_broadcast)
     print(f"[*] 오디오 드라이버 준비 완료: {console_type} ({ip}:{CONFIG['AUDIO_PORT']})", flush=True)
 
@@ -339,12 +341,13 @@ async def ws_handler(websocket):
                 if new_switcher.get("model") != CONFIG.get("SWITCHER_MODEL") or new_switcher.get("ip") != CONFIG.get("SWITCHER_IP"):
                     init_switcher_driver(new_switcher.get("model", "atem_mini"), new_switcher.get("ip", "192.168.219.10"))
 
-                save_hub_data({
+                # 다른 키(console_options 등)를 지우지 않도록 기존 데이터에 덮어쓴다
+                current_data.update({
                     "switcher": new_switcher,
                     "macros": new_macros,
                     "deck_pages": new_pages,
-                    "schedules": current_data.get("schedules", [])
                 })
+                save_hub_data(current_data)
 
                 await broadcast({
                     "type": "hub_sync",

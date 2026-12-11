@@ -43,34 +43,45 @@ let deckPages = [
 const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 
 const CONSOLE_MODELS = {
+    // id 는 서버 consoles/__init__.py CONSOLE_REGISTRY 키와 같아야 함. ok:false = 드라이버 없음(안내만 표시)
     "Behringer": [
-        { id: "WING", name: "WING Console", port: 2223 },
-        { id: "X32", name: "X32 / M32 Series", port: 10023 },
-        { id: "XR18", name: "XR18 / MR18 (Air)", port: 10024 }
-    ],
-    "Yamaha": [
-        { id: "DM3", name: "DM3 Standard / Dante", port: 49280 },
-        { id: "DM7", name: "DM7 / DM7 Compact", port: 49280 },
-        { id: "CL_QL", name: "CL / QL Series", port: 49280 },
-        { id: "Rivage", name: "Rivage PM Series", port: 49280 },
-        { id: "TF", name: "TF Series", port: 49280 }
-    ],
-    "AllenHeath": [
-        { id: "dLive", name: "dLive / Avantis Series", port: 51325 },
-        { id: "SQ", name: "SQ Series (SQ-5/6/7)", port: 51325 },
-        { id: "Qu", name: "Qu Series (Qu-16/24/32)", port: 51325 }
+        { id: "WING", name: "WING / WING Compact / Rack", port: 2223 },
+        { id: "X32", name: "X32 Series", port: 10023 },
+        { id: "XR18", name: "X Air XR12/16/18", port: 10024 }
     ],
     "Midas": [
-        { id: "HD96", name: "Heritage-D 96", port: 10023 },
-        { id: "PRO", name: "PRO Series", port: 10023 }
+        { id: "M32", name: "M32 / M32R / M32C", port: 10023 },
+        { id: "MR18", name: "MR12 / MR18", port: 10024 },
+        { id: "HD96", name: "Heritage-D 96 (미지원)", port: 0, ok: false },
+        { id: "PRO", name: "PRO Series (미지원)", port: 0, ok: false }
     ],
-    "DiGiCo": [
-        { id: "Quantum", name: "Quantum Series", port: 8000 },
-        { id: "SD", name: "SD Series", port: 8000 }
+    "Yamaha": [
+        { id: "DM3", name: "DM3 / DM3 Standard", port: 49280 },
+        { id: "DM7", name: "DM7 / DM7 Compact", port: 49280 },
+        { id: "TF", name: "TF Series", port: 49280 },
+        { id: "CL_QL", name: "CL / QL Series", port: 49280 },
+        { id: "Rivage", name: "RIVAGE PM Series", port: 49280 }
+    ],
+    "AllenHeath": [
+        { id: "dLive", name: "dLive", port: 51325 },
+        { id: "Avantis", name: "Avantis", port: 51325 },
+        { id: "SQ", name: "SQ-5 / SQ-6 / SQ-7", port: 51325 },
+        { id: "Qu", name: "Qu-5 / Qu-6 / Qu-7", port: 51325 },
+        { id: "CQ", name: "CQ-12T / 18T / 20B", port: 51325 }
     ],
     "Soundcraft": [
-        { id: "Vi", name: "Vi Series", port: 8000 },
-        { id: "Si", name: "Si Expression / Impact", port: 8000 }
+        { id: "Ui", name: "Ui12 / Ui16 / Ui24R", port: 80 },
+        { id: "Si", name: "Si Expression / Impact (미지원)", port: 3804, ok: false },
+        { id: "Vi", name: "Vi Series (미지원)", port: 3804, ok: false }
+    ],
+    "DiGiCo": [
+        { id: "GENERIC_OSC", name: "SD / Quantum (Generic OSC 설정 필요)", port: 8000 }
+    ],
+    "PreSonus": [
+        { id: "StudioLive", name: "StudioLive Series III (미지원)", port: 53000, ok: false }
+    ],
+    "Generic": [
+        { id: "GENERIC_OSC", name: "Generic OSC (주소 직접 설정)", port: 8000 }
     ]
 };
 
@@ -458,6 +469,37 @@ function renderFaders() {
         `;
         rack.appendChild(strip);
     });
+}
+
+// 콘솔 피드백 상태 (target -> 값). 뱅크를 바꿔도 마지막 값을 다시 그린다.
+const mixerState = {};
+
+function applyMixerState(onlyType, onlyTarget) {
+    Object.entries(mixerState).forEach(([key, value]) => {
+        const [type, target] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+        if (onlyTarget && (type !== onlyType || target !== onlyTarget)) return;
+        if (type === "fader") {
+            const el = document.querySelector(`.slider[data-target="${target}"]`);
+            if (el && document.activeElement !== el) el.value = value;  // 사용자가 잡고 있는 페이더는 건드리지 않음
+        } else {
+            const btn = document.querySelector(`.btn-mute[data-mute-target="${target}"]`);
+            if (btn) btn.classList.toggle("active", Number(value) === 1);
+        }
+    });
+}
+
+function renderSnapshotSelect(snaps, currentIdx) {
+    const sel = document.getElementById("snap-select");
+    if (!sel) return;
+    sel.innerHTML = snaps.map(s => `<option value="${s.id}">${String(s.id).padStart(3, "0")}  ${s.name}</option>`).join("");
+    if (currentIdx != null) sel.value = String(currentIdx);
+}
+
+function updateConsoleStatus(connected, model) {
+    const el = document.getElementById("console-status");
+    if (!el) return;
+    el.textContent = `${model || "CONSOLE"}: ${connected ? "CONNECTED" : "OFFLINE"}`;
+    el.style.color = connected ? "var(--accent-green)" : "var(--accent-red)";
 }
 
 function loadSnapshot() {
@@ -991,11 +1033,29 @@ function connectWS() {
             }
             else if (data.type === "metadata") {
                 if (data.banks && data.banks.length > 0) {
+                    const bankIds = data.banks.map(b => b.id).join(",");
+                    const prevIds = (currentConsoleBanks || []).map(b => b.id).join(",");
                     currentConsoleBanks = data.banks;
-                    currentBank = data.banks[0].id;
+                    // 같은 콘솔의 재전송이면 보고 있던 뱅크 유지
+                    if (bankIds !== prevIds || !data.banks.find(b => b.id === currentBank)) currentBank = data.banks[0].id;
                     renderBankTabs();
                     renderFaders();
+                    applyMixerState();
                 }
+                if (Array.isArray(data.snapshots)) renderSnapshotSelect(data.snapshots, data.current_idx);
+                if (typeof data.connected === "boolean") updateConsoleStatus(data.connected, data.model);
+            }
+            else if (data.type === "fader" || data.type === "mute") {
+                // 콘솔 쪽에서 바뀐 값 (피드백)
+                mixerState[`${data.type}:${data.target}`] = data.value;
+                applyMixerState(data.type, data.target);
+            }
+            else if (data.type === "status_update") {
+                const sel = document.getElementById("snap-select");
+                if (sel && data.current_idx != null) sel.value = String(data.current_idx);
+            }
+            else if (data.type === "console_status") {
+                updateConsoleStatus(data.connected, data.model);
             }
             else if (data.type === "sync_complete") {
                 closeModal("sync-loading");

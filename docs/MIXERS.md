@@ -102,3 +102,19 @@ generic.py       Generic OSC, 미지원 기종 안내용 드라이버
 - fmalcher/soundcraft-ui (Soundcraft Ui 프로토콜)
 - DiGiCo "Generic OSC control" 발표 (2018)
 - Jon Skeet, DigiMixer 프로토콜 정리 (Mackie DL, PreSonus, Qu/CQ 의 TCP+UDP 구조)
+
+## 6. 채널 상세 화면 (`mixer.html`)
+
+메인 화면과 별개 페이지라 `http://<허브IP>:8080/mixer.html` 로 연다. 채널 레일(이름·미터·페이더 위치·뮤트)에서
+채널을 고르면 입력 / 게이트 / 컴프레서 / EQ(곡선을 끌어서 조절) / 버스 센드 / 팬·페이더·뮤트를 보여 준다.
+콘솔에서 값이 실제로 돌아온 컨트롤만 표시하므로, 기종에 없는 기능은 '제공되지 않습니다'로 나온다.
+
+| 기종 | 상세 파라미터 | 레벨 미터 | 상태 |
+|---|---|---|---|
+| WING | 트림, 위상, HPF, 4밴드 EQ, 게이트, 컴프, 팬, 센드 16, 이름 | 없음 (네이티브 바이너리 프로토콜 필요, 다음 단계) | 실기 미검증. 입력 게인/팬텀은 채널이 아니라 소스(io) 쪽 파라미터라 아직 미노출 |
+| X32 / M32 | 게인·+48V(로컬 입력 1:1 라우팅 가정), 트림, 위상, HPF, 4밴드 EQ, 게이트, 컴프, 팬, 센드 16, 이름 | `/meters/1` 입력 32 | 가짜 믹서 테스트만 |
+| X Air / MR | 위와 같음, 센드 6 | `/meters/1` 입력 16 (블롭 구조 확인 필요) | 가짜 믹서 테스트만 |
+| Yamaha (RCP) | 이름, 팬, HPF/EQ/게이트/컴프 On, 센드(Mix) 레벨·On | 없음 (RCP 에 미터 없음) | 미검증. EQ 수치·다이내믹스 수치는 단위 확인 후 추가 |
+| A&H, Soundcraft Ui, Generic OSC | 페이더, 뮤트 | 없음 | 공식 프로토콜 범위만 |
+
+WebSocket 메시지는 `mixer_api.py` 상단 주석 참고. 서버에는 `elif c_type.startswith("mixer_")` 한 줄만 추가했다.

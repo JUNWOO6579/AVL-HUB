@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AVL HUB · 채널 상세</title>
+    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="stylesheet" href="mixer.css">
+</head>
+<body>
+    <header class="mx-top">
+        <a class="mx-back" href="index.html" title="메인 화면">‹ 허브</a>
+        <div class="mx-title">채널 상세</div>
+        <div class="mx-banks" id="mx-banks"></div>
+        <div class="mx-status">
+            <span id="mx-model">콘솔 -</span>
+            <span id="mx-conn" class="dot off"></span>
+            <label class="mx-meter-toggle"><input type="checkbox" id="mx-meter-on" checked> 미터</label>
+        </div>
+    </header>
+
+    <div id="mx-auth" class="mx-auth hidden">
+        허브 접속 토큰이 필요합니다.
+        <input id="mx-token" type="password" placeholder="토큰">
+        <button id="mx-token-save">연결</button>
+    </div>
+
+    <!-- 채널 레일: 현재 뱅크의 미니 스트립. 탭하면 아래 상세 패널이 그 채널로 바뀐다 -->
+    <nav class="mx-rail" id="mx-rail"></nav>
+
+    <main class="mx-detail" id="mx-detail">
+        <section class="mx-head">
+            <div class="mx-chip" id="mx-chip">CH 1</div>
+            <input class="mx-name" id="mx-name" maxlength="16" placeholder="이름" disabled>
+            <div class="mx-note" id="mx-note"></div>
+        </section>
+
+        <div class="mx-grid">
+            <section class="card" data-group="input">
+                <h3>입력</h3>
+                <div class="toggles" data-toggles="input"></div>
+                <div class="controls" data-controls="input"></div>
+                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+            </section>
+
+            <section class="card" data-group="gate">
+                <h3>게이트</h3>
+                <div class="toggles" data-toggles="gate"></div>
+                <div class="controls" data-controls="gate"></div>
+                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+            </section>
+
+            <section class="card" data-group="dyn">
+                <h3>컴프레서</h3>
+                <div class="toggles" data-toggles="dyn"></div>
+                <div class="controls" data-controls="dyn"></div>
+                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+            </section>
+
+            <section class="card wide" data-group="eq">
+                <h3>EQ <span class="hint">점을 끌어서 주파수·게인 조절</span></h3>
+                <div class="toggles" data-toggles="eq"></div>
+                <canvas id="mx-eq" width="720" height="220"></canvas>
+                <div class="eq-bands" data-controls="eq"></div>
+                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+            </section>
+
+            <section class="card wide" data-group="sends">
+                <h3>버스 센드</h3>
+                <div class="sends" data-controls="sends"></div>
+                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+            </section>
+        </div>
+
+        <aside class="mx-out" data-group="out">
+            <div class="controls" data-controls="out"></div>
+            <div class="mx-bigfader">
+                <div class="meter big"><div class="meter-fill" id="mx-meter-big"></div></div>
+                <div class="vfader" id="mx-fader"><div class="vf-thumb"></div></div>
+            </div>
+            <div class="mx-db" id="mx-db">-∞ dB</div>
+            <button class="mute-btn" id="mx-mute">MUTE</button>
+        </aside>
+    </main>
+
+    <script src="mixer.js"></script>
+</body>
+</html>

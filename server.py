@@ -42,6 +42,7 @@ async def scheduler_loop():
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
 from consoles import create_console_driver
+from mixer_api import handle_mixer_message
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 
@@ -399,6 +400,10 @@ async def ws_handler(websocket):
 
             elif c_type == "power":
                 send_power_relay(int(data.get("channel")), int(data.get("state")))
+
+            elif c_type and c_type.startswith("mixer_"):
+                # 채널 상세 화면 (mixer.html): 게인/EQ/다이내믹스/센드/미터
+                await handle_mixer_message(active_driver, data, websocket)
 
             elif c_type == "system_shutdown":
                 os.system("sudo shutdown -h now")

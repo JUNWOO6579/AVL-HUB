@@ -36,7 +36,7 @@ async def scheduler_loop():
                             if 0 <= macro_idx < len(macros):
                                 target_macro = macros[macro_idx]
                                 print(f"[스케줄 자동 실행] {item.get('name')} -> {target_macro.get('name')}", flush=True)
-                                asyncio.create_task(execute_macro_step(target_macro))
+                                asyncio.create_task(execute_macro_step(target_macro, macro_idx))
                 
                 last_executed_minute = current_time
         except Exception as e:
@@ -45,7 +45,7 @@ async def scheduler_loop():
         await asyncio.sleep(1)
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
-from consoles import create_console_driver
+from consoles import create_console_driver, CONSOLE_REGISTRY
 from mixer_api import handle_mixer_message
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
@@ -216,12 +216,15 @@ def send_switcher_cut(channel: int):
 
     if active_switcher and active_switcher.is_connected():
         success = active_switcher.set_program(channel)
+        if success:
+            HUB_STATE["switcher_pgm"] = int(channel)
         print(f"[SWITCHER] CAM {channel}번 CUT 전환 완료 (성공: {success})", flush=True)
-    else:
-        print(f"[SWITCHER ERR] 스위처 통신 불가 (IP: {CONFIG['SWITCHER_IP']})", flush=True)
+        return bool(success)
+    print(f"[SWITCHER ERR] 스위처 통신 불가 (IP: {CONFIG['SWITCHER_IP']})", flush=True)
+    return False
 
 def send_lighting_cue(cue_num: float):
-    cue_str = f"Goto Cue {cue_num}"
+    cue_str = f"Goto Cue {float(cue_num):g}"
     addr = b"/cmd\x00" + b",s\x00\x00" + cue_str.encode("ascii") + b"\x00"
     while len(addr) % 4 != 0:
         addr += b"\x00"
@@ -240,39 +243,156 @@ def send_power_relay(channel: int, state: int):
 # ==============================================================================
 # 4. 통합 원클릭 매크로 시퀀서
 # ==============================================================================
-async def execute_macro_step(macro_data: dict):
+async def execute_macro_step(macro_data: dict, macro_idx=None):
+    name = macro_data.get("name", "Scene")
+    await broadcast({"type": "macro_state", "macro_idx": macro_idx, "name": name, "state": "running"})
+
     snap = macro_data.get("snap")
-    unmutes = macro_data.get("unmutes", [])
-    mutes = macro_data.get("mutes", [])
-    ptz_cam = macro_data.get("ptz_cam", 1)
+    unmutes = macro_data.get("unmutes", []) or []
+    mutes = macro_data.get("mutes", []) or []
+    ptz_cam = macro_data.get("ptz_cam", 1) or 1
     ptz_preset = macro_data.get("ptz", macro_data.get("ptz_preset"))
     switcher = macro_data.get("switcher")
     lighting = macro_data.get("lighting")
     power = macro_data.get("power")
+    errors = []
+
+    def step(label, fn):
+        try:
+            fn()
+        except Exception as e:
+            errors.append(f"{label}: {e}")
+            print(f"[MACRO ERR] {label}: {e}", flush=True)
 
     if power is not None:
-        send_power_relay(0, int(power))
+        step("전원", lambda: send_power_relay(0, int(power)))
 
     if active_driver and snap is not None:
-        await asyncio.to_thread(active_driver.handle_recall, "direct", int(snap))
+        try:
+            await asyncio.to_thread(active_driver.handle_recall, "direct", int(snap))
+        except Exception as e:
+            errors.append(f"스냅샷: {e}")
+            print(f"[MACRO ERR] 스냅샷: {e}", flush=True)
         await asyncio.sleep(0.25)
 
     if active_driver:
         for ch in unmutes:
-            active_driver.handle_mute(str(ch), 0)
+            step(f"언뮤트 {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 0))
         for ch in mutes:
-            active_driver.handle_mute(str(ch), 1)
+            step(f"뮤트 {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 1))
 
     if ptz_preset is not None:
-        ptz_ctrl.send_preset(int(ptz_cam), int(ptz_preset), CONFIG["PTZ_CAMERAS"])
+        step("PTZ", lambda: ptz_ctrl.send_preset(int(ptz_cam), int(ptz_preset), CONFIG["PTZ_CAMERAS"]))
 
     if switcher is not None:
-        await asyncio.to_thread(send_switcher_cut, int(switcher))
+        if not await asyncio.to_thread(send_switcher_cut, int(switcher)):
+            errors.append("스위처: 통신 불가")
 
     if lighting is not None:
-        send_lighting_cue(lighting)
+        step("조명", lambda: send_lighting_cue(float(lighting)))
+        HUB_STATE["light_cue"] = float(lighting)
 
-    await broadcast({"type": "system", "log": f"✔ 매크로 실행 완료: {macro_data.get('name', 'Scene')}"})
+    HUB_STATE["active_macro_idx"] = macro_idx
+    HUB_STATE["active_macro_name"] = name
+    state = "error" if errors else "done"
+    await broadcast({"type": "macro_state", "macro_idx": macro_idx, "name": name, "state": state, "errors": errors})
+    await broadcast({"type": "system", "level": "error" if errors else "info",
+                     "log": (f"✖ 매크로 일부 실패: {name} ({'; '.join(errors)})" if errors else f"✔ 매크로 실행 완료: {name}")})
+    await broadcast_status()
+
+# ==============================================================================
+# 4-1. 실시간 장비 상태 (터치 패널 / 관리자 상태바용)
+# ==============================================================================
+import subprocess
+import time
+
+HUB_STATE = {"active_macro_idx": None, "active_macro_name": None}
+_reach_cache = {}  # ip -> bool (ping 결과)
+
+def _ping(ip: str):
+    """True=응답, False=무응답, None=확인 불가(ping 명령 없음)"""
+    try:
+        r = subprocess.run(["ping", "-c", "1", "-W", "1", ip], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        return r.returncode == 0
+    except FileNotFoundError:
+        return None
+    except Exception:
+        return False
+
+async def reachability_loop():
+    """UDP 전용 장비(조명/전원/PTZ)는 응답이 없으므로 10초마다 ping 으로 도달 여부만 확인"""
+    loop = asyncio.get_running_loop()
+    while True:
+        targets = {CONFIG.get("LIGHT_IP"), CONFIG.get("POWER_IP"), CONFIG.get("AUDIO_IP")}
+        for cam in (CONFIG.get("PTZ_CAMERAS") or {}).values():
+            if isinstance(cam, dict) and cam.get("ip"):
+                targets.add(cam["ip"])
+        for ip in [t for t in targets if t]:
+            _reach_cache[ip] = await loop.run_in_executor(None, _ping, ip)
+        await asyncio.sleep(10)
+
+def _switcher_inputs():
+    """ATEM 이면 실제 PGM/PVW 입력 번호를 읽어 온다 (PKC3500/하드웨어 패널에서 바꿔도 반영)"""
+    pgm = pvw = None
+    sw = getattr(active_switcher, "switcher", None)
+    if sw is not None and getattr(sw, "connected", False):
+        for attr, slot in (("programInput", "pgm"), ("previewInput", "pvw")):
+            try:
+                src = getattr(sw, attr)[0].videoSource
+                val = getattr(src, "value", src)
+                val = int(val)
+                if slot == "pgm": pgm = val
+                else: pvw = val
+            except Exception:
+                pass
+    return pgm, pvw
+
+def build_status():
+    sw_ok = bool(active_switcher and active_switcher.is_connected())
+    pgm, pvw = _switcher_inputs()
+    if pgm is not None:
+        HUB_STATE["switcher_pgm"] = pgm
+
+    console_ok = None
+    if active_driver is not None:
+        # 믹서 드라이버 공통 베이스가 수신/keepalive 로 connected 를 관리한다
+        drv_conn = getattr(active_driver, "connected", None)
+        if isinstance(drv_conn, bool):
+            console_ok = drv_conn
+        else:
+            console_ok = _reach_cache.get(CONFIG.get("AUDIO_IP"))
+
+    cams = {}
+    for k, cam in (CONFIG.get("PTZ_CAMERAS") or {}).items():
+        if isinstance(cam, dict):
+            cams[k] = _reach_cache.get(cam.get("ip"))
+
+    return {
+        "type": "device_status",
+        "time": datetime.datetime.now().strftime("%H:%M:%S"),
+        "clients": len(connected_clients),
+        "active_macro_idx": HUB_STATE.get("active_macro_idx"),
+        "active_macro_name": HUB_STATE.get("active_macro_name"),
+        "devices": {
+            "console":  {"label": CONFIG.get("AUDIO_TYPE", "콘솔"), "ok": console_ok, "ip": CONFIG.get("AUDIO_IP")},
+            "switcher": {"label": CONFIG.get("SWITCHER_MODEL", "스위처"), "ok": sw_ok, "ip": CONFIG.get("SWITCHER_IP"),
+                         "pgm": HUB_STATE.get("switcher_pgm"), "pvw": pvw},
+            "ptz":      {"label": f"PTZ {len(cams)}대", "ok": (all(v for v in cams.values()) if cams and all(v is not None for v in cams.values()) else None), "cams": cams},
+            "light":    {"label": "조명", "ok": _reach_cache.get(CONFIG.get("LIGHT_IP")), "ip": CONFIG.get("LIGHT_IP"), "cue": HUB_STATE.get("light_cue")},
+            "power":    {"label": "전원", "ok": _reach_cache.get(CONFIG.get("POWER_IP")), "ip": CONFIG.get("POWER_IP")},
+        },
+    }
+
+async def broadcast_status():
+    await broadcast(build_status())
+
+async def status_loop():
+    while True:
+        try:
+            await broadcast_status()
+        except Exception as e:
+            print(f"[STATUS ERR] {e}", flush=True)
+        await asyncio.sleep(2)
 
 # ==============================================================================
 # 5. 명령 디스패처 및 웹소켓 라우팅
@@ -318,7 +438,7 @@ async def _run_nl_plan(entry: dict) -> list:
                     and step["label"].endswith(str(macros[idx].get("name", "")).strip())):
                 continue
             # 뒤따르는 단계가 매크로를 덮어쓰지 않도록 매크로는 끝까지 기다린다
-            await execute_macro_step(macros[idx])
+            await execute_macro_step(macros[idx], idx)
         else:
             await dispatch(cmd, source="nl")
         done.append(step["label"])
@@ -358,6 +478,7 @@ def _hub_sync_payload(hub_data: dict) -> dict:
         "macros": hub_data.get("macros", []),
         "deck_pages": hub_data.get("deck_pages", DEFAULT_DATA["deck_pages"]),
         "schedules": hub_data.get("schedules", []),
+        "lighting_cues": hub_data.get("lighting_cues", []),
     }
 
 
@@ -375,28 +496,32 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         return
 
     if c_type == "apply_config":
-        new_conf = data.get("config", {})
+        new_conf = {k: v for k, v in data.get("config", {}).items() if k not in PERSIST_SKIP}
+        changed = {k for k, v in new_conf.items() if CONFIG.get(k) != v}
         CONFIG.update(new_conf)
+        persist_config()
 
-        # 오디오 드라이버 재설정
-        p_val = CONFIG.get("AUDIO_PORT")
-        port = int(p_val) if p_val else None
-        init_audio_driver(CONFIG["AUDIO_TYPE"], CONFIG["AUDIO_IP"], port)
-        if hasattr(active_driver, "start"):
-            await active_driver.start(CONFIG["AUDIO_IP"])
+        # 바뀐 장비만 재연결 (예: PTZ 카메라 IP 저장 시 ATEM/콘솔 연결은 유지)
+        if changed & {"AUDIO_TYPE", "AUDIO_IP", "AUDIO_PORT"} or "AUDIO_TYPE" in new_conf:  # 설정 탭 전체 저장 = 콘솔 재동기화
+            p_val = CONFIG.get("AUDIO_PORT")
+            port = int(p_val) if p_val else None
+            init_audio_driver(CONFIG["AUDIO_TYPE"], CONFIG["AUDIO_IP"], port)
+            if hasattr(active_driver, "start"):
+                await active_driver.start(CONFIG["AUDIO_IP"])
 
-        # 비디오 스위처 재연결
-        await asyncio.to_thread(
-            init_switcher_driver,
-            CONFIG.get("SWITCHER_MODEL", "atem_mini"),
-            CONFIG.get("SWITCHER_IP", "192.168.219.10"),
-        )
+        if changed & {"SWITCHER_MODEL", "SWITCHER_IP"} or not (active_switcher and active_switcher.is_connected()):
+            await asyncio.to_thread(
+                init_switcher_driver,
+                CONFIG.get("SWITCHER_MODEL", "atem_mini"),
+                CONFIG.get("SWITCHER_IP", "192.168.219.10"),
+            )
 
         ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
 
         # 최신 스위처 연결 상태 반영하여 브로드캐스트
         conf_to_send = dict(CONFIG)
         conf_to_send["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
+        conf_to_send["SUPPORTED_CONSOLES"] = list(CONSOLE_REGISTRY.keys())
         await broadcast({"type": "sys_config", "config": conf_to_send})
 
         if active_driver and hasattr(active_driver, "load_metadata"):
@@ -408,12 +533,12 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         m_idx = data.get("macro_idx")
         all_macros = load_hub_data().get("macros", [])
         if isinstance(m_idx, int) and 0 <= m_idx < len(all_macros):
-            asyncio.create_task(execute_macro_step(all_macros[m_idx]))
+            asyncio.create_task(execute_macro_step(all_macros[m_idx], m_idx))
 
     elif c_type == "master_macro":
         macro = data.get("macro")
         if isinstance(macro, dict):
-            asyncio.create_task(execute_macro_step(macro))
+            asyncio.create_task(execute_macro_step(macro, data.get("macro_idx")))
 
     elif c_type in ("update_hub_data", "update_macros"):
         current_data = load_hub_data()
@@ -437,6 +562,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             "macros": new_macros,
             "deck_pages": new_pages,
             "schedules": current_data.get("schedules", []),
+            "lighting_cues": data.get("lighting_cues", current_data.get("lighting_cues", [])),
         })
         save_hub_data(new_data)
         await broadcast(_hub_sync_payload(new_data))
@@ -466,12 +592,34 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         preset = int(data.get("preset", 1))
         ptz_ctrl.send_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
 
+    elif c_type == "ptz_move":
+        ptz_ctrl.move(int(data.get("cam", 1)), str(data.get("dir", "stop")), int(data.get("speed", 8)), CONFIG["PTZ_CAMERAS"])
+
+    elif c_type == "ptz_zoom":
+        ptz_ctrl.zoom(int(data.get("cam", 1)), str(data.get("dir", "stop")), int(data.get("speed", 4)), CONFIG["PTZ_CAMERAS"])
+
+    elif c_type == "ptz_focus":
+        ptz_ctrl.focus(int(data.get("cam", 1)), str(data.get("mode", "auto")), CONFIG["PTZ_CAMERAS"])
+
+    elif c_type == "ptz_home":
+        ptz_ctrl.home(int(data.get("cam", 1)), CONFIG["PTZ_CAMERAS"])
+
+    elif c_type == "ptz_store":
+        cam = int(data.get("cam", 1))
+        preset = int(data.get("preset", 1))
+        ptz_ctrl.store_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
+        await broadcast({"type": "system", "log": f"📷 CAM {cam} 프리셋 {preset} 저장"})
+
     elif c_type == "switcher":
         ch = int(data.get("channel", 1))
         await asyncio.to_thread(send_switcher_cut, ch)
+        await broadcast_status()
 
     elif c_type == "lighting":
-        send_lighting_cue(float(data.get("cue")))
+        cue = float(data.get("cue"))
+        send_lighting_cue(cue)
+        HUB_STATE["light_cue"] = cue
+        await broadcast({"type": "system", "log": f"💡 조명 큐 {cue:g} 실행"})
 
     elif c_type == "power":
         send_power_relay(int(data.get("channel")), int(data.get("state")))
@@ -529,6 +677,7 @@ async def ws_handler(websocket):
     try:
         conf_payload = dict(CONFIG)
         conf_payload["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
+        conf_payload["SUPPORTED_CONSOLES"] = list(CONSOLE_REGISTRY.keys())
         await websocket.send(json.dumps({
             "type": "sys_config",
             "config": conf_payload
@@ -540,6 +689,7 @@ async def ws_handler(websocket):
             await active_driver.load_metadata()
 
         await websocket.send(json.dumps({"type": "sync_complete"}))
+        await websocket.send(json.dumps(build_status()))
 
         async for msg in websocket:
             print(f"[WS 수신 Raw] {msg[:100]}...", flush=True)
@@ -574,7 +724,27 @@ def run_http_server():
     with socketserver.TCPServer(("", CONFIG["HTTP_PORT"]), QuietHandler) as httpd:
         httpd.serve_forever()
 
+# LLM_* 는 환경변수(AVL_LLM_*)가 기준이라 파일에 저장하지 않는다
+PERSIST_SKIP = {"HTTP_PORT", "WS_PORT", "SWITCHER_CONNECTED", "SUPPORTED_CONSOLES",
+                "LLM_URL", "LLM_API", "LLM_MODEL", "LLM_TIMEOUT"}
+
+def persist_config():
+    """하드웨어 설정 탭에서 바꾼 값(IP/포트/PTZ 카메라 등)을 hub_config.json 에 저장 → 재부팅 후에도 유지"""
+    data = load_hub_data()
+    data["config"] = {k: v for k, v in CONFIG.items() if k not in PERSIST_SKIP}
+    save_hub_data(data)
+
+def restore_config():
+    saved = load_hub_data().get("config") or {}
+    for k, v in saved.items():
+        if k not in PERSIST_SKIP:
+            CONFIG[k] = v
+    if saved:
+        print(f"[*] 저장된 하드웨어 설정 복원: {', '.join(sorted(saved.keys()))}", flush=True)
+
 async def main():
+    restore_config()
+    ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
     threading.Thread(target=run_http_server, daemon=True).start()
 
     init_audio_driver(CONFIG["AUDIO_TYPE"], CONFIG["AUDIO_IP"], CONFIG["AUDIO_PORT"])
@@ -588,6 +758,8 @@ async def main():
     init_switcher_driver(sw_model, sw_ip)
 
     asyncio.create_task(scheduler_loop())
+    asyncio.create_task(status_loop())
+    asyncio.create_task(reachability_loop())
 
     async with websockets.serve(ws_handler, "0.0.0.0", CONFIG["WS_PORT"]):
         print(f"=== Unified Master Controller Ready: http://localhost:{CONFIG['HTTP_PORT']}/index.html ===", flush=True)

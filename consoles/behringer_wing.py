@@ -199,6 +199,7 @@ class WingDriver(BaseConsoleDriver):
                 self.sock.sendto(self._pack_osc("/$ctl/lib/$active"), (self.target_ip, self.port))
                 self.sock.settimeout(0.2)
                 data, _ = self.sock.recvfrom(2048)
+                self.last_rx = time.time()  # 상태바: 콘솔 응답 시각
                 addr, vals = self._parse_osc_args(data)
                 if addr == "/$ctl/lib/$active" and vals:
                     raw_val = str(vals[0])

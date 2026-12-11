@@ -12,6 +12,7 @@ let editScheduleIdx = null;
 let switcherCatalog = {};
 let currentSwitcherConf = { model: "atem_mini", ip: "192.168.219.10" };
 let currentActiveSwitcherChannel = 1;
+let currentPreviewChannel = null;
 
 const defaultMacros = [
     { name: "전체 순차 켜기", desc: "순차전원 ALL ON / 믹서 준비", power: 1, snap: 1, unmutes: ["ch/1"], ptz_cam: 1, ptz: 1 },
@@ -135,6 +136,7 @@ function switchView(viewName) {
     if (viewName === 'audio') { renderBankTabs(); renderFaders(); }
     if (viewName === 'ptz') { renderPTZCamTabs(); renderPTZPresets(); }
     if (viewName === 'switcher') renderSwitcherChannels();
+    if (viewName === 'lighting') renderLightingCues();
     if (viewName === 'deck') renderDeckEditor();
 }
 
@@ -153,7 +155,7 @@ function renderMacros() {
 
     macros.forEach((m, idx) => {
         const card = document.createElement("div");
-        card.className = "macro-card";
+        card.className = "macro-card" + (idx === hubStatus.active_macro_idx ? " is-active" : "");
         card.onclick = () => runMacro(idx);
         card.innerHTML = `
             <div class="macro-actions">
@@ -176,7 +178,7 @@ function renderMacros() {
 function runMacro(idx) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const targetMacro = macros[idx];
-    ws.send(JSON.stringify({ type: "master_macro", macro: targetMacro }));
+    ws.send(JSON.stringify({ type: "master_macro", macro: targetMacro, macro_idx: idx }));
 
     if (targetMacro.ptz) {
         const cam = targetMacro.ptz_cam || 1;
@@ -199,9 +201,12 @@ function openNewMacroModal() {
     document.getElementById("m-edit-snap").value = "";
     document.getElementById("m-edit-unmute").value = "";
     document.getElementById("m-edit-mute").value = "";
+    fillMacroEditorSelects();
     document.getElementById("m-edit-ptz-cam").value = "1";
     document.getElementById("m-edit-ptz").value = "";
     document.getElementById("m-edit-switcher").value = "";
+    document.getElementById("m-edit-lighting").value = "";
+    renderChannelChips();
     openModal("macro-edit");
 }
 
@@ -216,9 +221,12 @@ function openMacroEdit(e, idx) {
     document.getElementById("m-edit-snap").value = m.snap || "";
     document.getElementById("m-edit-unmute").value = (m.unmutes || []).join(",");
     document.getElementById("m-edit-mute").value = (m.mutes || []).join(",");
-    document.getElementById("m-edit-ptz-cam").value = m.ptz_cam || 1;
+    fillMacroEditorSelects();
+    document.getElementById("m-edit-ptz-cam").value = String(m.ptz_cam || 1);
     document.getElementById("m-edit-ptz").value = m.ptz || "";
-    document.getElementById("m-edit-switcher").value = m.switcher || "";
+    document.getElementById("m-edit-switcher").value = m.switcher ? String(m.switcher) : "";
+    document.getElementById("m-edit-lighting").value = (m.lighting !== undefined && m.lighting !== null) ? m.lighting : "";
+    renderChannelChips();
     openModal("macro-edit");
 }
 
@@ -240,6 +248,7 @@ function saveMacroEdit() {
     const ptzCamVal = document.getElementById("m-edit-ptz-cam").value;
     const ptzVal = document.getElementById("m-edit-ptz").value;
     const swVal = document.getElementById("m-edit-switcher").value;
+    const lightVal = document.getElementById("m-edit-lighting").value;
 
     const macroData = {
         name: title,
@@ -250,7 +259,8 @@ function saveMacroEdit() {
         mutes: document.getElementById("m-edit-mute").value.split(",").map(s => s.trim()).filter(Boolean),
         ptz_cam: ptzCamVal !== "" ? parseInt(ptzCamVal) : 1,
         ptz: ptzVal !== "" ? parseInt(ptzVal) : null,
-        switcher: swVal !== "" ? parseInt(swVal) : null
+        switcher: swVal !== "" ? parseInt(swVal) : null,
+        lighting: lightVal !== "" ? parseFloat(lightVal) : null
     };
 
     if (editMacroIndex === null) macros.push(macroData);
@@ -268,6 +278,7 @@ function syncHubData() {
             type: "update_hub_data",
             macros: macros,
             deck_pages: deckPages,
+            lighting_cues: lightingCues,
             switcher: currentSwitcherConf
         }));
     }
@@ -513,33 +524,25 @@ function renderDeckEditor() {
     if (ind1) ind1.textContent = pageText;
 
     const currentItems = deckPages[currentEditorPage] || [];
-    let itemIdx = 0;
 
+    // 터치 패널 v2: 6칸 모두 매크로 슬롯 (페이지 이동은 패널에서 스와이프/하단 점)
     for (let slot = 0; slot < 6; slot++) {
         const slotEl = document.createElement("div");
         slotEl.className = "editor-slot";
+        const item = currentItems[slot];
+        const used = item && item.macro_idx !== undefined && item.macro_idx >= 0;
+        if (currentSelectedSlot === slot) slotEl.classList.add("selected");
+        if (!used) slotEl.style.opacity = "0.55";
 
-        if (totalPages > 1 && currentEditorPage === 0 && slot === 5) {
-            setNavSlot(slotEl, "다음 페이지 ▶", "➡", (e) => { e.stopPropagation(); changeDeckPreviewPage(1); });
-        } else if (totalPages > 1 && currentEditorPage > 0 && slot === 2) {
-            setNavSlot(slotEl, "◀ 이전 페이지", "⬅", (e) => { e.stopPropagation(); changeDeckPreviewPage(-1); });
-        } else if (totalPages > 1 && currentEditorPage > 0 && currentEditorPage === totalPages - 1 && slot === 5) {
-            setNavSlot(slotEl, "처음으로 ↺", "🏠", (e) => { e.stopPropagation(); currentEditorPage = 0; currentSelectedSlot = 0; renderDeckEditor(); });
-        } else if (totalPages > 1 && currentEditorPage > 0 && slot === 5) {
-            setNavSlot(slotEl, "다음 페이지 ▶", "➡", (e) => { e.stopPropagation(); changeDeckPreviewPage(1); });
-        } else {
-            const currentItemIdx = itemIdx;
-            const item = currentItems[currentItemIdx] || { title: "빈 슬롯", icon: "▫️", macro_idx: -1 };
-            if (currentSelectedSlot === currentItemIdx) slotEl.classList.add("selected");
-
-            slotEl.innerHTML = `
-                <span class="slot-icon" style="font-size: 26px; margin-bottom: 4px;">${item.icon || '▫️'}</span>
-                <span class="slot-title" style="font-size: 12px; font-weight: bold;">${item.title || '미지정'}</span>
-            `;
-            slotEl.onclick = () => selectSlotForEdit(currentItemIdx);
-            itemIdx++;
-        }
-
+        const hold = used && (item.confirm !== undefined ? item.confirm : (macros[item.macro_idx] || {}).power === 0);
+        slotEl.innerHTML = `
+            ${used && item.icon && !(/\p{Extended_Pictographic}/u.test(item.icon) && [...item.icon].length <= 4)
+                ? `<span class="slot-tag">${escHtml(item.icon)}</span>`
+                : `<span class="slot-icon" style="font-size: 26px; margin-bottom: 4px;">${escHtml(used ? (item.icon || '') : '＋')}</span>`}
+            <span class="slot-title" style="font-size: 12px; font-weight: bold;">${escHtml(used ? (item.title || '미지정') : '빈 슬롯')}</span>
+            ${hold ? '<span style="font-size:10px;color:var(--accent-red);margin-top:2px;">길게 누르기</span>' : ''}
+        `;
+        slotEl.onclick = () => selectSlotForEdit(slot);
         grid.appendChild(slotEl);
     }
 
@@ -560,13 +563,7 @@ function setNavSlot(el, title, icon, clickHandler) {
 }
 
 function addNewDeckPage() {
-    const newPageIdx = deckPages.length + 1;
-    const newPage = [
-        { title: `P${newPageIdx} 기능 1`, icon: "⚡", macro_idx: -1 },
-        { title: `P${newPageIdx} 기능 2`, icon: "⚡", macro_idx: -1 },
-        { title: `P${newPageIdx} 기능 3`, icon: "⚡", macro_idx: -1 },
-        { title: `P${newPageIdx} 기능 4`, icon: "⚡", macro_idx: -1 }
-    ];
+    const newPage = [];
     deckPages.push(newPage);
     currentEditorPage = deckPages.length - 1;
     currentSelectedSlot = 0;
@@ -599,10 +596,12 @@ function loadSlotForm(idx) {
     if (!configPanel) return;
     configPanel.style.display = "block";
 
-    const item = deckPages[currentEditorPage][idx] || { title: "", icon: "▫️", macro_idx: -1 };
+    const item = deckPages[currentEditorPage][idx] || { title: "", icon: "", macro_idx: -1 };
     document.getElementById("selected-slot-title").textContent = `[Page ${currentEditorPage + 1}] 슬롯 #${idx + 1} 설정`;
     document.getElementById("slot-input-title").value = item.title || "";
-    document.getElementById("slot-input-icon").value = item.icon || "▫️";
+    document.getElementById("slot-input-icon").value = item.icon || "";
+    const holdSel = document.getElementById("slot-input-hold");
+    if (holdSel) holdSel.value = item.confirm === undefined ? "auto" : (item.confirm ? "1" : "0");
 
     const sel = document.getElementById("slot-input-action");
     if (sel) {
@@ -619,9 +618,15 @@ function loadSlotForm(idx) {
 
 function updateSlotPreview() {
     if (currentSelectedSlot === null) return;
-    const item = deckPages[currentEditorPage][currentSelectedSlot];
-    if (!item) return;
+    const page = deckPages[currentEditorPage];
+    while (page.length <= currentSelectedSlot) page.push({ title: "", icon: "", macro_idx: -1 });
+    const item = page[currentSelectedSlot];
 
+    const holdSel = document.getElementById("slot-input-hold");
+    if (holdSel) {
+        if (holdSel.value === "auto") delete item.confirm;
+        else item.confirm = holdSel.value === "1";
+    }
     item.title = document.getElementById("slot-input-title").value;
     item.icon = document.getElementById("slot-input-icon").value;
     item.macro_idx = parseInt(document.getElementById("slot-input-action").value);
@@ -692,6 +697,8 @@ function updatePTZCamConfigPanel() {
     if (nameInput) nameInput.value = camData.name || `CAM ${activePTZCam}`;
     if (ipInput) ipInput.value = camData.ip || "";
     if (portInput) portInput.value = camData.port || 52381;
+    const protoSel = document.getElementById("ptz-target-proto");
+    if (protoSel) protoSel.value = camData.proto || "raw";
 }
 
 function savePTZCamConfig() {
@@ -706,6 +713,8 @@ function savePTZCamConfig() {
     currentServerConfig.PTZ_CAMERAS[String(activePTZCam)].name = nameInput.value.trim();
     currentServerConfig.PTZ_CAMERAS[String(activePTZCam)].ip = ipInput.value.trim();
     currentServerConfig.PTZ_CAMERAS[String(activePTZCam)].port = parseInt(portInput.value) || 52381;
+    const protoSel = document.getElementById("ptz-target-proto");
+    if (protoSel) currentServerConfig.PTZ_CAMERAS[String(activePTZCam)].proto = protoSel.value;
 
     renderPTZCamTabs();
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -761,7 +770,16 @@ function renderPTZPresets() {
             cursor: pointer;
         `;
         btn.innerHTML = `<span>P${i}</span><span style="font-size: 10px; opacity: 0.7;">프리셋 ${i}</span>`;
+        const storeMode = document.getElementById("ptz-store-mode")?.checked;
+        if (storeMode) btn.classList.add("ptz-preset-store");
         btn.onclick = () => {
+            if (storeMode) {
+                if (!confirm(`CAM ${activePTZCam}의 현재 위치를 프리셋 ${i}번에 덮어쓸까요?`)) return;
+                if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ptz_store", cam: activePTZCam, preset: i }));
+                document.getElementById("ptz-store-mode").checked = false;
+                renderPTZPresets();
+                return;
+            }
             activePTZPresetMap[activePTZCam] = i;
             renderPTZPresets();
             if (ws && ws.readyState === WebSocket.OPEN) {
@@ -816,9 +834,9 @@ function renderSwitcherChannels() {
     grid.innerHTML = "";
     for (let ch = 1; ch <= info.channels; ch++) {
         const btn = document.createElement("button");
-        btn.className = "switcher-btn" + (ch === currentActiveSwitcherChannel ? " active" : "");
+        btn.className = "switcher-btn" + (ch === currentActiveSwitcherChannel ? " active" : "") + (ch === currentPreviewChannel ? " pvw" : "");
         btn.id = `btn-cam-${ch}`;
-        btn.innerHTML = `<div>CAM ${ch}</div><span class="badge">INPUT ${ch}</span>`;
+        btn.innerHTML = `<div>CAM ${ch}</div><span class="badge">${ch === currentActiveSwitcherChannel ? "PGM · " : ch === currentPreviewChannel ? "PVW · " : ""}INPUT ${ch}</span>`;
         btn.onclick = () => triggerSwitcherCut(ch);
         grid.appendChild(btn);
     }
@@ -875,7 +893,9 @@ function onBrandChange() {
         const opt = document.createElement("option");
         opt.value = m.id;
         opt.dataset.port = m.port;
-        opt.textContent = m.name;
+        const ok = supportedConsoles.includes(m.id);
+        opt.textContent = ok ? `${m.name}  ✓ 지원` : `${m.name}  (드라이버 준비 중)`;
+        if (!ok) opt.className = "opt-unsupported";
         modelSelect.appendChild(opt);
     });
     onModelChange();
@@ -905,7 +925,9 @@ function saveConfig() {
         AUDIO_PORT: parseInt(document.getElementById("cfg-audio-port").value),
         SWITCHER_MODEL: switcherModel,
         SWITCHER_IP: switcherIp,
-        POWER_IP: document.getElementById("cfg-power-ip") ? document.getElementById("cfg-power-ip").value : ""
+        POWER_IP: document.getElementById("cfg-power-ip") ? document.getElementById("cfg-power-ip").value : "",
+        LIGHT_IP: document.getElementById("cfg-light-ip") ? document.getElementById("cfg-light-ip").value.trim() : "",
+        LIGHT_PORT: parseInt(document.getElementById("cfg-light-port") ? document.getElementById("cfg-light-port").value : "8000") || 8000
     };
 
     openModal("sync-loading");
@@ -917,6 +939,7 @@ function saveConfig() {
             type: "update_hub_data",
             macros: macros,
             deck_pages: deckPages,
+            lighting_cues: lightingCues,
             switcher: currentSwitcherConf
         }));
     }
@@ -943,6 +966,8 @@ function connectWS() {
     ws.onopen = () => {
         const act = document.getElementById("active-info");
         if (act) { act.textContent = "ACTIVE: CONNECTED"; act.style.color = "var(--accent-green)"; }
+        setHubLink(true);
+        addLog("서버 연결됨", "info");
     };
 
     ws.onmessage = (e) => {
@@ -953,6 +978,7 @@ function connectWS() {
                 if (data.macros && data.macros.length > 0) macros = data.macros;
                 if (data.deck_pages && Array.isArray(data.deck_pages)) deckPages = data.deck_pages;
                 if (data.schedules) schedules = data.schedules;
+                if (Array.isArray(data.lighting_cues)) { lightingCues = data.lighting_cues; renderLightingCues(); }
 
                 // 스위처 카탈로그 정보 수신
                 if (data.switcher_catalog) {
@@ -974,6 +1000,8 @@ function connectWS() {
             }
             else if (data.type === "sys_config") {
                 currentServerConfig = data.config || {};
+                if (Array.isArray(currentServerConfig.SUPPORTED_CONSOLES)) supportedConsoles = currentServerConfig.SUPPORTED_CONSOLES;
+                applyConfigToSettingsForm(currentServerConfig);
                 renderPTZCamTabs();
 
                 if (currentServerConfig.SWITCHER_MODEL) {
@@ -990,6 +1018,10 @@ function connectWS() {
                 renderSwitcherChannels();
             }
             else if (data.type === "metadata") {
+                if (Array.isArray(data.snapshots)) {
+                    consoleSnapshots = data.snapshots;
+                    renderSnapshotSelect(data.current_idx);
+                }
                 if (data.banks && data.banks.length > 0) {
                     currentConsoleBanks = data.banks;
                     currentBank = data.banks[0].id;
@@ -1000,6 +1032,19 @@ function connectWS() {
             else if (data.type === "sync_complete") {
                 closeModal("sync-loading");
             }
+            else if (data.type === "device_status") {
+                onDeviceStatus(data);
+            }
+            else if (data.type === "macro_state") {
+                if (data.state === "running") addLog(`▶ 실행: ${data.name}`, "info");
+            }
+            else if (data.type === "system" && data.log) {
+                addLog(data.log, data.level || "info");
+            }
+            else if (data.type === "status_update" && data.current_name) {
+                renderSnapshotSelect(data.current_idx);
+                addLog(`🎚 콘솔 스냅샷: ${data.current_name}`, "info");
+            }
         } catch (err) {
             console.error("WS Parse Error:", err);
         }
@@ -1008,6 +1053,7 @@ function connectWS() {
     ws.onclose = () => {
         const act = document.getElementById("active-info");
         if (act) { act.textContent = "ACTIVE: RECONNECTING..."; act.style.color = "var(--accent-red)"; }
+        setHubLink(false);
         updateSwitcherStatus(false);
         setTimeout(connectWS, 2000);
     };
@@ -1022,3 +1068,287 @@ window.addEventListener("DOMContentLoaded", () => {
     renderDeckEditor();
     connectWS();
 });
+
+// =====================================================================
+// 10. 공통 상태바 / 실행 로그 (server.py device_status, system 메시지)
+// =====================================================================
+let hubStatus = {};
+const LOG_MAX = 80;
+
+function escHtml(v) {
+    return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function setHubLink(isOnline) {
+    const el = document.getElementById("hub-link");
+    if (!el) return;
+    el.className = "hub-chip " + (isOnline ? "ok" : "bad");
+    el.innerHTML = `<span class="dot"></span>${isOnline ? "서버 연결됨" : "서버 재연결 중"}`;
+    if (!isOnline) {
+        const chips = document.getElementById("hub-devices");
+        if (chips) chips.innerHTML = "";
+    }
+}
+
+function onDeviceStatus(st) {
+    const prevActive = hubStatus.active_macro_idx;
+    hubStatus = st;
+    const devs = st.devices || {};
+    const order = [["console", "음향"], ["switcher", "영상"], ["ptz", "카메라"], ["light", "조명"], ["power", "전원"]];
+    const chips = document.getElementById("hub-devices");
+    if (chips) {
+        chips.innerHTML = order.map(([k, label]) => {
+            const d = devs[k];
+            if (!d) return "";
+            const cls = d.ok === true ? "ok" : d.ok === false ? "bad" : "";
+            let extra = ["console", "switcher", "ptz"].includes(k) && d.label ? ` <b>${escHtml(d.label)}</b>` : "";
+            if (k === "switcher" && d.pgm) extra += ` <b class="pgm">PGM ${escHtml(d.pgm)}</b>`;
+            const title = d.ip ? `${label} ${d.ip} : ${d.ok === true ? "정상" : d.ok === false ? "응답 없음" : "확인 불가"}` : label;
+            return `<span class="hub-chip ${cls}" title="${escHtml(title)}"><span class="dot"></span>${label}${extra}</span>`;
+        }).join("");
+    }
+    const scene = document.getElementById("hub-scene");
+    if (scene) scene.innerHTML = `현재 씬 <b>${escHtml(st.active_macro_name || "-")}</b>`;
+
+    const sw = devs.switcher || {};
+    let swChanged = false;
+    if (sw.pgm && sw.pgm !== currentActiveSwitcherChannel) { currentActiveSwitcherChannel = sw.pgm; swChanged = true; }
+    if ((sw.pvw || null) !== currentPreviewChannel) { currentPreviewChannel = sw.pvw || null; swChanged = true; }
+    if (swChanged) renderSwitcherChannels();
+    updateSwitcherStatus(Boolean(sw.ok));
+
+    if (prevActive !== st.active_macro_idx) renderMacros();
+
+    const light = devs.light || {};
+    if (light.cue !== undefined && light.cue !== currentLightCue) {
+        currentLightCue = light.cue;
+        renderLightingCues();
+    }
+}
+
+function addLog(text, level = "info") {
+    const list = document.getElementById("hub-log-list");
+    if (!list) return;
+    const d = new Date();
+    const t = [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
+    const row = document.createElement("div");
+    row.className = `log-row ${level}`;
+    row.innerHTML = `<span class="log-time">${t}</span><span>${escHtml(text)}</span>`;
+    list.prepend(row);
+    while (list.children.length > LOG_MAX) list.lastChild.remove();
+
+    const last = document.getElementById("hub-log-last");
+    if (last) { last.textContent = text; last.className = level; }
+}
+
+function toggleLog() {
+    document.getElementById("hub-log")?.classList.toggle("open");
+}
+
+
+// =====================================================================
+// 11. 매크로 편집기 v2 (채널 칩 / 드롭다운) · 스냅샷 · 설정 폼 동기화
+// =====================================================================
+let consoleSnapshots = [];
+let supportedConsoles = ["WING", "X32", "XR18", "DM3"];
+let chipBankId = null;
+
+function fillMacroEditorSelects() {
+    const camSel = document.getElementById("m-edit-ptz-cam");
+    if (camSel) {
+        const cams = (currentServerConfig && currentServerConfig.PTZ_CAMERAS) || { "1": {} };
+        camSel.innerHTML = Object.keys(cams).sort((a, b) => a - b).map(k =>
+            `<option value="${k}">${escHtml(cams[k].name ? `${k}. ${cams[k].name}` : `CAM ${k}`)}${cams[k].ip ? ` (${escHtml(cams[k].ip)})` : ""}</option>`).join("");
+    }
+    const swSel = document.getElementById("m-edit-switcher");
+    if (swSel) {
+        const info = switcherCatalog[currentSwitcherConf.model] || { channels: 4 };
+        let html = `<option value="">(변경 안 함)</option>`;
+        for (let ch = 1; ch <= info.channels; ch++) html += `<option value="${ch}">INPUT ${ch}</option>`;
+        swSel.innerHTML = html;
+    }
+    const dl = document.getElementById("m-snap-list");
+    if (dl) dl.innerHTML = consoleSnapshots.map(sn => `<option value="${sn.id}">${escHtml(sn.name)}</option>`).join("");
+}
+
+function chipBanks() {
+    if (currentConsoleBanks && currentConsoleBanks.length) return currentConsoleBanks;
+    return [
+        { id: "ch", name: "CH 1-16", channels: Array.from({ length: 16 }, (_, i) => ({ id: `ch/${i + 1}`, name: `CH ${i + 1}` })) },
+        { id: "aux", name: "AUX", channels: Array.from({ length: 8 }, (_, i) => ({ id: `aux/${i + 1}`, name: `AUX ${i + 1}` })) }
+    ];
+}
+
+function parseList(id) {
+    return document.getElementById(id).value.split(",").map(v => v.trim()).filter(Boolean);
+}
+
+function renderChannelChips() {
+    const banks = chipBanks();
+    if (!banks.find(b => b.id === chipBankId)) chipBankId = banks[0].id;
+    const unm = parseList("m-edit-unmute"), mut = parseList("m-edit-mute");
+
+    const tabs = document.getElementById("m-chip-banks");
+    tabs.innerHTML = "";
+    banks.forEach(b => {
+        const count = (b.channels || []).filter(c => unm.includes(c.id) || mut.includes(c.id)).length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bank-btn" + (b.id === chipBankId ? " active" : "");
+        btn.textContent = count ? `${b.name} (${count})` : b.name;
+        btn.onclick = () => { chipBankId = b.id; renderChannelChips(); };
+        tabs.appendChild(btn);
+    });
+
+    const grid = document.getElementById("m-chip-grid");
+    grid.innerHTML = "";
+    const bank = banks.find(b => b.id === chipBankId);
+    (bank.channels || []).forEach(c => {
+        const st = unm.includes(c.id) ? "on" : mut.includes(c.id) ? "mute" : "";
+        const chip = document.createElement("div");
+        chip.className = `ch-chip ${st}`;
+        chip.textContent = st === "on" ? `${c.name} ON` : st === "mute" ? `${c.name} MUTE` : c.name;
+        chip.onclick = () => cycleChannel(c.id);
+        grid.appendChild(chip);
+    });
+}
+
+function cycleChannel(id) {
+    let unm = parseList("m-edit-unmute"), mut = parseList("m-edit-mute");
+    if (unm.includes(id)) { unm = unm.filter(x => x !== id); mut.push(id); }
+    else if (mut.includes(id)) { mut = mut.filter(x => x !== id); }
+    else unm.push(id);
+    document.getElementById("m-edit-unmute").value = unm.join(",");
+    document.getElementById("m-edit-mute").value = mut.join(",");
+    renderChannelChips();
+}
+
+function renderSnapshotSelect(currentIdx) {
+    const sel = document.getElementById("snap-select");
+    if (!sel || !consoleSnapshots.length) return;
+    const keep = sel.value;
+    sel.innerHTML = consoleSnapshots.map(sn =>
+        `<option value="${sn.id}">${sn.id === currentIdx ? "● " : ""}${sn.id}. ${escHtml(sn.name)}</option>`).join("");
+    sel.value = currentIdx ? String(currentIdx) : keep;
+}
+
+function applyConfigToSettingsForm(conf) {
+    const type = conf.AUDIO_TYPE;
+    if (type) {
+        const brand = Object.keys(CONSOLE_MODELS).find(b => CONSOLE_MODELS[b].some(m => m.id === type));
+        const brandSel = document.getElementById("cfg-brand");
+        if (brand && brandSel) { brandSel.value = brand; onBrandChange(); }
+        const modelSel = document.getElementById("cfg-model");
+        if (modelSel) modelSel.value = type;
+    } else {
+        onBrandChange();
+    }
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && document.activeElement !== el) el.value = v; };
+    set("cfg-audio-ip", conf.AUDIO_IP);
+    set("cfg-audio-port", conf.AUDIO_PORT);
+    set("cfg-power-ip", conf.POWER_IP);
+    set("cfg-light-ip", conf.LIGHT_IP);
+    set("cfg-light-port", conf.LIGHT_PORT);
+}
+
+
+// =====================================================================
+// 12. PTZ 실시간 조작 (누르고 있는 동안 이동, 떼면 정지)
+// =====================================================================
+function ptzSend(msg) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(Object.assign({ cam: activePTZCam }, msg)));
+}
+
+function ptzSpeed() {
+    return parseInt(document.getElementById("ptz-speed")?.value || "8");
+}
+
+function ptzFocus(mode) {
+    ptzSend({ type: "ptz_focus", mode });
+}
+
+let ptzHeld = null;
+
+function ptzStopHeld() {
+    if (!ptzHeld) return;
+    const el = ptzHeld;
+    ptzHeld = null;
+    el.classList.remove("held");
+    if (el.dataset.dir) ptzSend({ type: "ptz_move", dir: "stop" });
+    if (el.dataset.zoom) ptzSend({ type: "ptz_zoom", dir: "stop" });
+    if (el.dataset.focus) ptzSend({ type: "ptz_focus", mode: "stop" });
+}
+
+document.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest("#view-ptz [data-dir], #view-ptz [data-zoom], #view-ptz [data-focus], #view-ptz [data-home]");
+    if (!el) return;
+    e.preventDefault();
+    if (el.dataset.home) { ptzSend({ type: "ptz_home" }); return; }
+    ptzStopHeld();
+    ptzHeld = el;
+    el.classList.add("held");
+    try { el.setPointerCapture(e.pointerId); } catch (_) { }
+    if (el.dataset.dir) ptzSend({ type: "ptz_move", dir: el.dataset.dir, speed: ptzSpeed() });
+    if (el.dataset.zoom) ptzSend({ type: "ptz_zoom", dir: el.dataset.zoom, speed: Math.max(1, Math.round(ptzSpeed() / 18 * 7)) });
+    if (el.dataset.focus) { ptzSend({ type: "ptz_focus", mode: "manual" }); ptzSend({ type: "ptz_focus", mode: el.dataset.focus }); }
+});
+["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, ptzStopHeld));
+window.addEventListener("blur", ptzStopHeld);
+
+// =====================================================================
+// 13. 조명 큐
+// =====================================================================
+let lightingCues = [];
+let currentLightCue = null;
+
+function renderLightingCues() {
+    const grid = document.getElementById("light-cue-grid");
+    if (!grid) return;
+    const cur = document.getElementById("light-current-cue");
+    if (cur) cur.textContent = currentLightCue !== null && currentLightCue !== undefined ? currentLightCue : "-";
+    const lbl = document.getElementById("light-target-label");
+    if (lbl && currentServerConfig.LIGHT_IP) lbl.textContent = `OSC /cmd "Goto Cue N" → ${currentServerConfig.LIGHT_IP}:${currentServerConfig.LIGHT_PORT || 8000}`;
+
+    grid.innerHTML = "";
+    if (!lightingCues.length) {
+        grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); font-size: 13px; padding: 20px 0;">등록된 큐 버튼이 없습니다. 위에서 이름과 큐 번호를 넣고 추가하세요.</div>`;
+        return;
+    }
+    lightingCues.forEach((c, i) => {
+        const btn = document.createElement("button");
+        btn.className = "switcher-btn light-cue-btn" + (Number(c.cue) === Number(currentLightCue) ? " current" : "");
+        btn.style.position = "relative";
+        btn.innerHTML = `<span class="del" title="삭제">✕</span><div>${escHtml(c.name || "큐")}</div><span class="badge">CUE ${escHtml(c.cue)}</span>`;
+        btn.onclick = (e) => {
+            if (e.target.classList.contains("del")) {
+                if (confirm(`'${c.name}' 큐 버튼을 삭제할까요?`)) { lightingCues.splice(i, 1); syncHubData(); renderLightingCues(); }
+                return;
+            }
+            fireLightCue(c.cue);
+        };
+        grid.appendChild(btn);
+    });
+}
+
+function fireLightCue(cue) {
+    if (cue === "" || cue === null || isNaN(Number(cue))) return;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "lighting", cue: Number(cue) }));
+    currentLightCue = Number(cue);
+    renderLightingCues();
+}
+
+function fireManualCue() {
+    fireLightCue(document.getElementById("light-manual-cue").value);
+}
+
+function addLightingCue() {
+    const name = document.getElementById("light-new-name").value.trim();
+    const cue = document.getElementById("light-new-cue").value;
+    if (!name || cue === "") return alert("버튼 이름과 큐 번호를 입력해 주세요.");
+    lightingCues.push({ name, cue: Number(cue) });
+    lightingCues.sort((a, b) => a.cue - b.cue);
+    document.getElementById("light-new-name").value = "";
+    document.getElementById("light-new-cue").value = "";
+    syncHubData();
+    renderLightingCues();
+}

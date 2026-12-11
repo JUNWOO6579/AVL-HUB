@@ -1,170 +1,344 @@
-let deckPages = [
-    [
-        { title: "전체 켜기", icon: "⚡", macro_idx: 0 },
-        { title: "설교/발언", icon: "🎙️", macro_idx: 1 },
-        { title: "찬양/밴드", icon: "🎸", macro_idx: 2 },
-        { title: "성찬/기도", icon: "🕯️", macro_idx: 3 },
-        { title: "영상 상영", icon: "🎬", macro_idx: 4 }
-    ]
-];
+// =====================================================================
+// AVL 터치 패널 v2
+// - 상단 상태바 (서버 연결 / 장비 상태 / 현재 씬 / 시계)
+// - 실행 피드백 (실행 중 → 완료 / 실패), 현재 씬 강조
+// - 오작동 방지: 손을 뗄 때 실행, 위험 버튼은 길게 누르기
+// - 6칸 전부 매크로용, 페이지는 스와이프 + 하단 점
+// =====================================================================
+
+const SLOTS_PER_PAGE = 6;
+const HOLD_MS = 900;           // 위험 버튼 길게 누르기 시간
+const MOVE_CANCEL_PX = 14;     // 이만큼 움직이면 탭이 아니라 스와이프로 판단
+const SWIPE_PX = 70;
+const REPLY_TIMEOUT_MS = 5000; // 서버 응답(macro_state)이 없으면 실패 표시
+
+let deckPages = [[
+    { title: "전체 켜기", icon: "⚡", macro_idx: 0 },
+    { title: "설교/발언", icon: "🎙️", macro_idx: 1 },
+    { title: "찬양/밴드", icon: "🎸", macro_idx: 2 },
+    { title: "성찬/기도", icon: "🕯️", macro_idx: 3 },
+    { title: "영상 상영", icon: "🎬", macro_idx: 4 }
+]];
+let macros = [];
 let currentPage = 0;
-let ws;
+let ws = null;
+let online = false;
+let activeMacroIdx = null;
+const runningTimers = {};   // macro_idx -> timeout id
 
-function renderTouchPanel() {
-    const grid = document.getElementById('deck-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isEmoji = (s) => /\p{Extended_Pictographic}/u.test(s || "") && [...(s || "")].length <= 4;
 
-    const totalPages = Math.max(1, deckPages.length);
-    if (currentPage >= totalPages) currentPage = totalPages - 1;
-    if (currentPage < 0) currentPage = 0;
+// ---------------------------------------------------------------------
+// 렌더링
+// ---------------------------------------------------------------------
+function pageCount() {
+    return Math.max(1, deckPages.length);
+}
 
-    const currentItems = deckPages[currentPage] || [];
-    let itemIdx = 0;
+function renderDeck(direction = 0) {
+    const grid = $("deck-grid");
+    currentPage = Math.min(Math.max(0, currentPage), pageCount() - 1);
 
-    // 2행 3열 (슬롯 0, 1, 2 / 3, 4, 5)
-    for (let slot = 0; slot < 6; slot++) {
-        const key = document.createElement('div');
-        key.className = 'deck-key';
-
-        // 1) 페이지가 1개뿐인 경우 (6개 모두 일반 키로 렌더링)
-        if (totalPages === 1) {
-            const item = currentItems[slot] || { title: "미지정", icon: "▫️", macro_idx: -1 };
-            renderNormalKey(key, item);
+    const draw = () => {
+        grid.innerHTML = "";
+        const items = deckPages[currentPage] || [];
+        for (let slot = 0; slot < SLOTS_PER_PAGE; slot++) {
+            grid.appendChild(buildKey(items[slot]));
         }
-        // 2) 첫 번째 페이지 (0~4번 일반 슬롯, 우하단 5번 슬롯 다음 페이지)
-        else if (currentPage === 0) {
-            if (slot === 5) {
-                renderNavKey(key, "다음 ▶", "➡", () => {
-                    currentPage++;
-                    renderTouchPanel();
-                });
-            } else {
-                renderNormalKey(key, currentItems[itemIdx++] || { title: "미지정", icon: "▫️", macro_idx: -1 });
-            }
-        }
-        // 3) 마지막 페이지 (우상단 2번 이전, 우하단 5번 처음으로)
-        else if (currentPage === totalPages - 1) {
-            if (slot === 2) {
-                renderNavKey(key, "◀ 이전", "⬅", () => {
-                    currentPage--;
-                    renderTouchPanel();
-                });
-            } else if (slot === 5) {
-                renderNavKey(key, "처음으로 ↺", "🏠", () => {
-                    currentPage = 0;
-                    renderTouchPanel();
-                });
-            } else {
-                renderNormalKey(key, currentItems[itemIdx++] || { title: "미지정", icon: "▫️", macro_idx: -1 });
-            }
-        }
-        // 4) 중간 페이지 (우상단 2번 이전, 우하단 5번 다음)
-        else {
-            if (slot === 2) {
-                renderNavKey(key, "◀ 이전", "⬅", () => {
-                    currentPage--;
-                    renderTouchPanel();
-                });
-            } else if (slot === 5) {
-                renderNavKey(key, "다음 ▶", "➡", () => {
-                    currentPage++;
-                    renderTouchPanel();
-                });
-            } else {
-                renderNormalKey(key, currentItems[itemIdx++] || { title: "미지정", icon: "▫️", macro_idx: -1 });
-            }
-        }
+        renderFooter();
+    };
 
-        grid.appendChild(key);
+    if (direction === 0) { draw(); return; }
+    grid.classList.add(direction > 0 ? "slide-left" : "slide-right");
+    setTimeout(() => {
+        draw();
+        grid.classList.remove("slide-left", "slide-right");
+    }, 140);
+}
+
+function buildKey(item) {
+    const key = document.createElement("div");
+    key.className = "key";
+
+    if (!item || item.macro_idx === undefined || item.macro_idx < 0) {
+        key.classList.add("empty");
+        key.innerHTML = item && item.title ? `<div class="key-title" style="font-size:16px">${esc(item.title)}</div>` : "";
+        return key;
+    }
+
+    const macro = macros[item.macro_idx] || {};
+    const danger = item.confirm !== undefined ? !!item.confirm : macro.power === 0;
+    const icon = item.icon || "";
+
+    key.dataset.macroIdx = item.macro_idx;
+    if (danger) key.classList.add("danger");
+    if (item.macro_idx === activeMacroIdx) key.classList.add("active");
+    if (runningTimers[item.macro_idx]) key.classList.add("running");
+
+    key.innerHTML = `
+        <span class="badge now">● 현재</span>
+        <span class="badge hold">길게 누르기</span>
+        <span class="spinner"></span>
+        ${icon ? (isEmoji(icon) ? `<div class="key-icon">${esc(icon)}</div>` : `<div class="key-tag">${esc(icon)}</div>`) : ""}
+        <div class="key-title">${esc(item.title || macro.name || "미지정")}</div>
+        ${macro.desc ? `<div class="key-desc">${esc(macro.desc)}</div>` : ""}
+        <div class="hold-bar"></div>
+    `;
+    if (danger) key.style.setProperty("--hold-ms", `${HOLD_MS}ms`);
+    return key;
+}
+
+function renderFooter() {
+    const f = $("footer");
+    const total = pageCount();
+    if (total <= 1) { f.innerHTML = ""; return; }
+
+    let html = `<div class="page-arrow ${currentPage === 0 ? "disabled" : ""}" data-nav="-1">◀</div>`;
+    for (let i = 0; i < total; i++) {
+        html += `<div class="page-dot ${i === currentPage ? "on" : ""}" data-page="${i}"><i></i></div>`;
+    }
+    html += `<div class="page-arrow ${currentPage === total - 1 ? "disabled" : ""}" data-nav="1">▶</div>`;
+    f.innerHTML = html;
+}
+
+function goPage(p) {
+    const target = Math.min(Math.max(0, p), pageCount() - 1);
+    if (target === currentPage) return;
+    const dir = target > currentPage ? 1 : -1;
+    currentPage = target;
+    renderDeck(dir);
+}
+
+function refreshKeyStates() {
+    document.querySelectorAll(".key[data-macro-idx]").forEach(k => {
+        const idx = Number(k.dataset.macroIdx);
+        k.classList.toggle("active", idx === activeMacroIdx);
+        k.classList.toggle("running", !!runningTimers[idx]);
+    });
+}
+
+function keysFor(idx) {
+    return document.querySelectorAll(`.key[data-macro-idx="${idx}"]`);
+}
+
+function flash(idx, cls) {
+    keysFor(idx).forEach(k => {
+        k.classList.remove("flash-ok", "flash-err");
+        void k.offsetWidth;
+        k.classList.add(cls);
+        setTimeout(() => k.classList.remove(cls), 900);
+    });
+}
+
+let toastTimer = null;
+function toast(msg, kind = "") {
+    const t = $("toast");
+    t.textContent = msg;
+    t.className = `show ${kind}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = kind; }, kind === "err" ? 4000 : 2000);
+}
+
+// ---------------------------------------------------------------------
+// 상태바
+// ---------------------------------------------------------------------
+const CHIP_ORDER = [
+    ["console", "음향"],
+    ["switcher", "영상"],
+    ["ptz", "카메라"],
+    ["light", "조명"],
+    ["power", "전원"]
+];
+
+function renderStatus(st) {
+    const devices = st.devices || {};
+    $("chips").innerHTML = CHIP_ORDER.map(([key, label]) => {
+        const d = devices[key];
+        if (!d) return "";
+        const cls = d.ok === true ? "ok" : d.ok === false ? "bad" : "";
+        let extra = "";
+        if (key === "switcher" && d.pgm) extra = ` <b>PGM ${esc(d.pgm)}</b>`;
+        if (key === "console" && d.label) extra = ` <b>${esc(d.label)}</b>`;
+        return `<div class="chip ${cls}"><span class="dot"></span>${label}${extra}</div>`;
+    }).join("");
+
+    if (st.active_macro_idx !== undefined && st.active_macro_idx !== activeMacroIdx) {
+        activeMacroIdx = st.active_macro_idx;
+        refreshKeyStates();
+    }
+    $("now-scene").innerHTML = `현재 <b>${esc(st.active_macro_name || "-")}</b>`;
+}
+
+function setOnline(v) {
+    online = v;
+    document.body.classList.toggle("offline", !v);
+    $("link-text").textContent = v ? "연결됨" : "서버 연결 끊김 · 재연결 중";
+    if (!v) $("chips").innerHTML = "";
+}
+
+function tickClock() {
+    const d = new Date();
+    $("clock").textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// ---------------------------------------------------------------------
+// 입력 처리 (탭 / 길게 누르기 / 스와이프)
+// ---------------------------------------------------------------------
+let gesture = null;
+
+function onPointerDown(e) {
+    const key = e.target.closest(".key[data-macro-idx]");
+    gesture = { x: e.clientX, y: e.clientY, key, moved: false, holdTimer: null, fired: false };
+    if (!key) return;
+
+    key.classList.add("pressed");
+    if (key.classList.contains("danger")) {
+        key.classList.add("holding");
+        gesture.holdTimer = setTimeout(() => {
+            gesture.fired = true;
+            key.classList.remove("holding", "pressed");
+            fireKey(key);
+        }, HOLD_MS);
     }
 }
 
-function renderNormalKey(keyEl, item) {
-    keyEl.innerHTML = `
-        <div class="key-icon">${item.icon || '▫️'}</div>
-        <div class="key-title">${item.title || '미지정'}</div>
-    `;
-
-    // 터치 반응성 보장 (키오스크 환경)
-    const trigger = (e) => {
-        if (e) e.preventDefault();
-        keyEl.classList.add('active');
-        setTimeout(() => keyEl.classList.remove('active'), 150);
-        if (item.macro_idx !== undefined && item.macro_idx >= 0) {
-            triggerMacro(item.macro_idx);
-        }
-    };
-
-    keyEl.addEventListener('pointerdown', trigger);
-}
-
-function renderNavKey(keyEl, title, icon, actionFn) {
-    keyEl.classList.add('nav-key');
-    keyEl.style.background = '#1a2332';
-    keyEl.style.borderColor = '#58a6ff';
-    keyEl.innerHTML = `
-        <div class="key-icon" style="color: #58a6ff;">${icon}</div>
-        <div class="key-title" style="color: #58a6ff; font-weight: bold;">${title}</div>
-    `;
-
-    const navTrigger = (e) => {
-        if (e) e.preventDefault();
-        keyEl.classList.add('active');
-        setTimeout(() => keyEl.classList.remove('active'), 120);
-        actionFn();
-    };
-
-    keyEl.addEventListener('pointerdown', navTrigger);
-}
-
-function triggerMacro(idx) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        // server.py와 타입 일치 (master_macro_by_idx 전송)
-        ws.send(JSON.stringify({ 
-            type: "master_macro_by_idx", 
-            macro_idx: idx 
-        }));
+function onPointerMove(e) {
+    if (!gesture || gesture.moved) return;
+    if (Math.abs(e.clientX - gesture.x) > MOVE_CANCEL_PX || Math.abs(e.clientY - gesture.y) > MOVE_CANCEL_PX) {
+        gesture.moved = true;
+        cancelKeyPress();
     }
 }
 
+function onPointerUp(e) {
+    if (!gesture) return;
+    const g = gesture;
+    gesture = null;
+
+    // 하단 페이지 네비
+    const nav = e.target.closest("[data-nav]");
+    const dot = e.target.closest("[data-page]");
+    if (!g.moved && nav) { goPage(currentPage + Number(nav.dataset.nav)); return; }
+    if (!g.moved && dot) { goPage(Number(dot.dataset.page)); return; }
+
+    // 스와이프
+    const dx = e.clientX - g.x;
+    if (g.moved && Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(e.clientY - g.y)) {
+        goPage(currentPage + (dx < 0 ? 1 : -1));
+        return;
+    }
+
+    if (!g.key) return;
+    clearTimeout(g.holdTimer);
+    g.key.classList.remove("pressed", "holding");
+    if (g.moved || g.fired) return;
+
+    if (g.key.classList.contains("danger")) {
+        toast("이 버튼은 길게 눌러야 실행됩니다", "err");
+        return;
+    }
+    fireKey(g.key);
+}
+
+function cancelKeyPress() {
+    if (gesture && gesture.key) {
+        clearTimeout(gesture.holdTimer);
+        gesture.key.classList.remove("pressed", "holding");
+    }
+}
+
+function fireKey(key) {
+    const idx = Number(key.dataset.macroIdx);
+    if (!online || !ws || ws.readyState !== WebSocket.OPEN) {
+        toast("서버에 연결되어 있지 않아 실행하지 못했습니다", "err");
+        flash(idx, "flash-err");
+        return;
+    }
+    ws.send(JSON.stringify({ type: "master_macro_by_idx", macro_idx: idx }));
+    markRunning(idx);
+}
+
+function markRunning(idx) {
+    clearTimeout(runningTimers[idx]);
+    runningTimers[idx] = setTimeout(() => {
+        delete runningTimers[idx];
+        refreshKeyStates();
+        flash(idx, "flash-err");
+        toast("응답 없음: 서버 로그를 확인하세요", "err");
+    }, REPLY_TIMEOUT_MS);
+    refreshKeyStates();
+}
+
+function onMacroState(msg) {
+    const idx = msg.macro_idx;
+    if (idx === null || idx === undefined) return;
+    if (msg.state === "running") {
+        if (!runningTimers[idx]) markRunning(idx);
+        return;
+    }
+    clearTimeout(runningTimers[idx]);
+    delete runningTimers[idx];
+    if (msg.state === "done") {
+        activeMacroIdx = idx;
+        flash(idx, "flash-ok");
+        toast(`✔ ${msg.name} 실행 완료`, "ok");
+    } else {
+        activeMacroIdx = idx;
+        flash(idx, "flash-err");
+        toast(`✖ ${msg.name}: ${(msg.errors || []).join(", ") || "일부 실패"}`, "err");
+    }
+    refreshKeyStates();
+}
+
+// ---------------------------------------------------------------------
+// WebSocket
+// ---------------------------------------------------------------------
 function connectPanelWS() {
-    const host = window.location.hostname || '127.0.0.1';
+    const host = window.location.hostname || "127.0.0.1";
     ws = new WebSocket(`ws://${host}:8765`);
 
-    ws.onopen = () => {
-        console.log("[TouchPanel] WebSocket Connected");
-    };
+    ws.onopen = () => setOnline(true);
 
     ws.onmessage = (e) => {
-        try {
-            const data = JSON.parse(e.data);
-            if (data.type === "hub_sync" && data.deck_pages) {
-                console.log("[패널] 새 설정 수신 -> 화면 즉시 재구성");
-                deckPages = data.deck_pages;
-                // 페이지 번호 초과 방지
-                if (currentPage >= deckPages.length) {
-                    currentPage = Math.max(0, deckPages.length - 1);
-                }
-                renderTouchPanel();
-            }
-            // 서버에서 강제 리로드 신호를 보낼 경우 브라우저 새로고침
-            else if (data.type === "force_reload") {
-                location.reload(true);
-            }
-        } catch (err) {
-            console.error(err);
+        let data;
+        try { data = JSON.parse(e.data); } catch { return; }
+
+        switch (data.type) {
+            case "hub_sync":
+                if (Array.isArray(data.macros)) macros = data.macros;
+                if (Array.isArray(data.deck_pages)) deckPages = data.deck_pages;
+                renderDeck();
+                break;
+            case "device_status":
+                renderStatus(data);
+                break;
+            case "macro_state":
+                onMacroState(data);
+                break;
+            case "force_reload":
+                location.reload();
+                break;
         }
-    
     };
 
     ws.onclose = () => {
-        console.warn("[TouchPanel] WS Disconnected. Reconnecting...");
+        setOnline(false);
         setTimeout(connectPanelWS, 2000);
     };
+    ws.onerror = () => { try { ws.close(); } catch { } };
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", () => { cancelKeyPress(); gesture = null; });
+    document.addEventListener("contextmenu", e => e.preventDefault());
+
+    tickClock();
+    setInterval(tickClock, 1000);
+    renderDeck();
     connectPanelWS();
-    renderTouchPanel();
 });

@@ -48,35 +48,77 @@ class PTZController:
         else:
             self.close_serial()
 
-    def send_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+    # ------------------------------------------------------------------
+    # 공통 송신: VISCA 본문(주소 바이트 제외)을 받아 모드별로 전송
+    #   - RS422: 0x80 + 카메라 번호
+    #   - IP   : 0x81, 카메라별 "proto" 가 "sony" 면 VISCA-over-IP 헤더(8바이트) 추가
+    #            (Sony 정품/일부 기종은 헤더 필수, PTZOptics·중국산 대부분은 raw 로 동작)
+    # ------------------------------------------------------------------
+    _seq = 0
 
-        # 1. RS-422 시리얼 모드
+    def _send(self, cam_num: int, body: bytes, cam_table: dict, label: str = ""):
         if self.mode == "RS422":
             if not self.ser or not self.ser.is_open:
                 self.init_serial()
             if self.ser and self.ser.is_open:
-                header = 0x80 + int(cam_num)
-                packet = bytes([header, 0x01, 0x04, 0x3F, 0x02, p_hex, 0xFF])
                 try:
-                    self.ser.write(packet)
-                    print(f"[PTZ RS422] CAM {cam_num} -> Preset {preset_num}")
+                    self.ser.write(bytes([0x80 + int(cam_num)]) + body)
+                    print(f"[PTZ RS422] CAM {cam_num} {label}")
                 except Exception as e:
                     print(f"[PTZ RS422 ERR] {e}")
+            return
 
-        # 2. VISCA over IP 모드 (카메라 수 제한 없는 동적 라우팅)
+        cam_info = cam_table.get(str(cam_num), {
+            "ip": f"192.168.219.{130 + int(cam_num)}",
+            "port": 52381
+        })
+        packet = bytes([0x81]) + body
+        if cam_info.get("proto") == "sony":
+            PTZController._seq = (PTZController._seq + 1) & 0xFFFFFFFF
+            packet = b"\x01\x00" + struct.pack(">H", len(packet)) + struct.pack(">I", PTZController._seq) + packet
+        try:
+            self.udp_sock.sendto(packet, (cam_info["ip"], int(cam_info.get("port", 52381))))
+            print(f"[PTZ IP] CAM {cam_num} ({cam_info['ip']}) {label}")
+        except Exception as e:
+            print(f"[PTZ IP ERR] {e}")
+
+    def send_preset(self, cam_num: int, preset_num: int, cam_table: dict):
+        p_hex = max(0, min(255, int(preset_num) - 1))
+        self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x02, p_hex, 0xFF]), cam_table, f"-> Preset {preset_num}")
+
+    def store_preset(self, cam_num: int, preset_num: int, cam_table: dict):
+        p_hex = max(0, min(255, int(preset_num) - 1))
+        self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x01, p_hex, 0xFF]), cam_table, f"Preset {preset_num} 저장")
+
+    _DIRS = {
+        "up": (0x03, 0x01), "down": (0x03, 0x02), "left": (0x01, 0x03), "right": (0x02, 0x03),
+        "upleft": (0x01, 0x01), "upright": (0x02, 0x01), "downleft": (0x01, 0x02), "downright": (0x02, 0x02),
+        "stop": (0x03, 0x03),
+    }
+
+    def move(self, cam_num: int, direction: str, speed: int, cam_table: dict):
+        xx, yy = self._DIRS.get(direction, (0x03, 0x03))
+        pan_sp = max(1, min(0x18, int(speed)))
+        tilt_sp = max(1, min(0x14, int(speed)))
+        self._send(cam_num, bytes([0x01, 0x06, 0x01, pan_sp, tilt_sp, xx, yy, 0xFF]), cam_table, f"move {direction} ({speed})")
+
+    def zoom(self, cam_num: int, direction: str, speed: int, cam_table: dict):
+        sp = max(0, min(7, int(speed)))
+        code = {"in": 0x20 | sp, "out": 0x30 | sp}.get(direction, 0x00)
+        self._send(cam_num, bytes([0x01, 0x04, 0x07, code, 0xFF]), cam_table, f"zoom {direction}")
+
+    def focus(self, cam_num: int, mode: str, cam_table: dict):
+        if mode == "auto":
+            body = bytes([0x01, 0x04, 0x38, 0x02, 0xFF])
+        elif mode == "manual":
+            body = bytes([0x01, 0x04, 0x38, 0x03, 0xFF])
         else:
-            cam_id = str(cam_num)
-            cam_info = cam_table.get(cam_id, {
-                "ip": f"192.168.219.{130 + int(cam_num)}",
-                "port": 52381
-            })
-            packet = bytes([0x81, 0x01, 0x04, 0x3F, 0x02, p_hex, 0xFF])
-            try:
-                self.udp_sock.sendto(packet, (cam_info["ip"], cam_info["port"]))
-                print(f"[PTZ IP] CAM {cam_num} ({cam_info['ip']}) -> Preset {preset_num}")
-            except Exception as e:
-                print(f"[PTZ IP ERR] {e}")
+            code = {"far": 0x02, "near": 0x03}.get(mode, 0x00)
+            body = bytes([0x01, 0x04, 0x08, code, 0xFF])
+        self._send(cam_num, body, cam_table, f"focus {mode}")
+
+    def home(self, cam_num: int, cam_table: dict):
+        self._send(cam_num, bytes([0x01, 0x06, 0x04, 0xFF]), cam_table, "home")
 
     def close_serial(self):
         if self.ser and self.ser.is_open:

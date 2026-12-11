@@ -51,6 +51,11 @@
             box-shadow: 0 0 16px rgba(224, 36, 36, 0.7);
         }
 
+        .switcher-btn.pvw {
+            border-color: #2f9e44;
+            box-shadow: 0 0 12px rgba(47, 158, 68, 0.45);
+        }
+
         .switcher-btn span.badge {
             font-size: 11px;
             color: #8b949e;
@@ -99,6 +104,7 @@
             <div class="nav-item" data-view="audio" onclick="switchView('audio')">음향 콘솔 메뉴</div>
             <div class="nav-item" data-view="ptz" onclick="switchView('ptz')">카메라 메뉴</div>
             <div class="nav-item" data-view="switcher" onclick="switchView('switcher')">비디오 스위처 메뉴</div>
+            <div class="nav-item" data-view="lighting" onclick="switchView('lighting')">조명 메뉴</div>
             <div class="nav-item" data-view="power" onclick="switchView('power')">순차전원분배기 메뉴</div>
             <div class="nav-item" data-view="scheduler" onclick="switchView('scheduler')">스케줄러 동기화</div>
             <div class="nav-item" data-view="deck" onclick="switchView('deck')">터치 패널 UI 설정</div>
@@ -111,6 +117,13 @@
 
     <!-- 우측 메인 작업 영역 -->
     <div class="main-view">
+        <!-- 공통 상태바: 서버 연결 / 장비 상태 / 현재 씬 / 최근 로그 -->
+        <div class="hub-statusbar">
+            <span id="hub-link" class="hub-chip bad"><span class="dot"></span>서버 연결 중</span>
+            <div id="hub-devices" class="hub-devices"></div>
+            <div style="flex:1"></div>
+            <span id="hub-scene" class="hub-scene">현재 씬 <b>-</b></span>
+        </div>
         <!-- 1. 씬 매크로 -->
         <div id="view-overview" class="view-section active">
             <div class="view-header">
@@ -164,11 +177,47 @@
                     <input type="text" id="ptz-target-name" placeholder="카메라 명칭" style="width: 110px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
                     <input type="text" id="ptz-target-ip" placeholder="IP" style="width: 130px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
                     <input type="number" id="ptz-target-port" placeholder="포트" style="width: 70px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
+                    <select id="ptz-target-proto" title="VISCA 전송 방식" style="padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
+                        <option value="raw">VISCA raw (PTZOptics 등)</option>
+                        <option value="sony">VISCA over IP (Sony 헤더)</option>
+                    </select>
                 </div>
                 <button class="fluent-btn primary" onclick="savePTZCamConfig()">카메라 설정 저장</button>
             </div>
 
-            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;" id="ptz-preset-grid"></div>
+            <div class="ptz-layout">
+                <div class="ptz-control">
+                    <div class="ptz-pad" id="ptz-pad">
+                        <button data-dir="upleft">↖</button><button data-dir="up">▲</button><button data-dir="upright">↗</button>
+                        <button data-dir="left">◀</button><button data-home="1" title="홈 위치">⌂</button><button data-dir="right">▶</button>
+                        <button data-dir="downleft">↙</button><button data-dir="down">▼</button><button data-dir="downright">↘</button>
+                    </div>
+                    <div class="ptz-row">
+                        <label>속도</label>
+                        <input type="range" id="ptz-speed" min="1" max="18" value="8" oninput="document.getElementById('ptz-speed-val').textContent=this.value">
+                        <span id="ptz-speed-val">8</span>
+                    </div>
+                    <div class="ptz-row">
+                        <label>줌</label>
+                        <button class="fluent-btn ptz-hold" data-zoom="out">－ WIDE</button>
+                        <button class="fluent-btn ptz-hold" data-zoom="in">＋ TELE</button>
+                    </div>
+                    <div class="ptz-row">
+                        <label>포커스</label>
+                        <button class="fluent-btn" onclick="ptzFocus('auto')">AUTO</button>
+                        <button class="fluent-btn ptz-hold" data-focus="near">NEAR</button>
+                        <button class="fluent-btn ptz-hold" data-focus="far">FAR</button>
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); line-height: 1.5;">버튼을 누르고 있는 동안 움직이고, 손을 떼면 멈춥니다.</div>
+                </div>
+                <div style="flex: 1; min-width: 0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <span style="font-size: 13px; font-weight: bold;">프리셋</span>
+                        <label class="store-toggle"><input type="checkbox" id="ptz-store-mode" onchange="renderPTZPresets()"> 현재 위치를 프리셋으로 저장하기</label>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;" id="ptz-preset-grid"></div>
+                </div>
+            </div>
         </div>
 
         <!-- 4. 비디오 스위처 제어 뷰 (단독 탭) -->
@@ -183,6 +232,29 @@
 
             <!-- 기종별 채널 수에 맞춰 동적으로 생성되는 컷 버튼 그리드 -->
             <div class="switcher-grid" id="switcherChannelGrid"></div>
+        </div>
+
+        <!-- 4-1. 조명 큐 제어 -->
+        <div id="view-lighting" class="view-section">
+            <div class="view-header">
+                <div>
+                    <div class="view-title">조명 큐 제어</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;" id="light-target-label">OSC /cmd "Goto Cue N"</div>
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <span style="font-size: 13px; color: var(--text-muted);">현재 큐 <b id="light-current-cue" style="color: var(--accent-orange); font-size: 16px;">-</b></span>
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 16px; background: var(--bg-surface); border: 1px solid var(--border); padding: 10px 14px; border-radius: 6px;">
+                <span style="font-size: 13px; font-weight: bold;">큐 직접 실행</span>
+                <input type="number" step="0.1" id="light-manual-cue" placeholder="큐 번호" style="width: 110px; padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff;">
+                <button class="fluent-btn primary" onclick="fireManualCue()">GO</button>
+                <div style="flex: 1"></div>
+                <input type="text" id="light-new-name" placeholder="버튼 이름 (예: 예배 시작)" style="width: 180px; padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff;">
+                <input type="number" step="0.1" id="light-new-cue" placeholder="큐" style="width: 80px; padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff;">
+                <button class="fluent-btn" style="color: var(--accent-orange); border-color: var(--accent-orange);" onclick="addLightingCue()">+ 큐 버튼 추가</button>
+            </div>
+            <div class="switcher-grid" id="light-cue-grid" style="margin-top: 0;"></div>
         </div>
 
         <!-- 5. 순차전원 -->
@@ -201,7 +273,7 @@
             <div class="view-header">
                 <div>
                     <div class="view-title">터치 패널 UI 설정</div>
-                    <div style="color: var(--text-muted); font-size: 12px; margin-top: 4px;">슬롯을 클릭하여 라벨과 매크로를 설정하세요. (6번은 다음 페이지 전환 버튼)</div>
+                    <div style="color: var(--text-muted); font-size: 12px; margin-top: 4px;">슬롯을 클릭하여 라벨과 매크로를 설정하세요. 6칸 모두 버튼으로 쓰고, 패널에서는 좌우로 밀어서 페이지를 넘깁니다. 아이콘 칸에 이모지 대신 글자를 넣으면 작은 태그로 표시됩니다.</div>
                 </div>
                 <button class="fluent-btn primary" onclick="saveDeckLayoutToServer()" style="padding: 8px 18px; font-weight: bold;">
                     💾 패널에 즉시 적용
@@ -224,9 +296,9 @@
                 <div id="deck-editor-grid"></div>
             </div>
 
-            <div id="slot-config-panel" style="width: 100%; max-width: 680px; margin: 20px auto 0 auto; padding: 20px; background: #161b22; border-radius: 12px; border: 1px solid #30363d; display: none; box-sizing: border-box;">
+            <div id="slot-config-panel" style="width: 100%; max-width: 820px; margin: 20px auto 0 auto; padding: 20px; background: #161b22; border-radius: 12px; border: 1px solid #30363d; display: none; box-sizing: border-box;">
                 <h3 id="selected-slot-title" style="margin-top: 0; font-size: 15px; color: #58a6ff; margin-bottom: 12px;">슬롯 설정</h3>
-                <div style="display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 14px; align-items: end;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr 2fr 1.2fr; gap: 14px; align-items: end;">
                     <div>
                         <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">표시 라벨 (Title)</label>
                         <input type="text" id="slot-input-title" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" oninput="updateSlotPreview()">
@@ -238,6 +310,14 @@
                     <div>
                         <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">실행할 씬 매크로</label>
                         <select id="slot-input-action" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" onchange="updateSlotPreview()"></select>
+                    </div>
+                    <div>
+                        <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">실행 방식</label>
+                        <select id="slot-input-hold" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" onchange="updateSlotPreview()">
+                            <option value="auto">자동</option>
+                            <option value="0">탭하면 실행</option>
+                            <option value="1">길게 눌러야 실행</option>
+                        </select>
                     </div>
                 </div>
             </div>
@@ -314,6 +394,14 @@
                 </div>
 
                 <div class="form-group">
+                    <label>조명 콘솔 IP 주소 (OSC)</label>
+                    <input type="text" id="cfg-light-ip" value="192.168.219.120">
+                </div>
+                <div class="form-group">
+                    <label>조명 콘솔 OSC 포트</label>
+                    <input type="number" id="cfg-light-port" value="8000">
+                </div>
+                <div class="form-group">
                     <label>순차전원분배기 IP 주소</label>
                     <input type="text" id="cfg-power-ip" value="192.168.219.140">
                 </div>
@@ -321,53 +409,85 @@
         </div>
     </div>
 
+    <!-- 실행 로그 (우하단) -->
+    <div id="hub-log" class="hub-log">
+        <div class="hub-log-head" onclick="toggleLog()">
+            <span>📋 로그</span>
+            <span id="hub-log-last">대기 중</span>
+            <span class="hub-log-toggle">▲</span>
+        </div>
+        <div id="hub-log-list" class="hub-log-list"></div>
+    </div>
+
     <!-- 매크로 편집 전용 모달 -->
     <div id="modal-macro-edit" class="modal">
-        <div class="modal-content" style="width: 480px; max-width: 90vw;">
+        <div class="modal-content macro-editor" style="width: 640px; max-width: 94vw;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
                 <h3 id="macro-modal-title" style="font-size: 16px;">원클릭 씬 매크로 설정</h3>
                 <button class="btn-card-act" style="font-size: 16px;" onclick="closeModal('macro-edit')">✕</button>
             </div>
-            <div class="form-group">
-                <label>버튼 명칭</label>
-                <input type="text" id="m-edit-title" placeholder="예: 설교 / 발언">
+            <div class="me-row">
+                <div class="form-group">
+                    <label>버튼 명칭</label>
+                    <input type="text" id="m-edit-title" placeholder="예: 설교 / 발언">
+                </div>
+                <div class="form-group">
+                    <label>설명</label>
+                    <input type="text" id="m-edit-desc" placeholder="예: 강단 마이크 오픈 / 타이트 샷">
+                </div>
             </div>
+
+            <div class="me-section">① 전원</div>
             <div class="form-group">
-                <label>설명</label>
-                <input type="text" id="m-edit-desc" placeholder="예: 강단 마이크 오픈 / 타이트 샷">
-            </div>
-            <div class="form-group">
-                <label>순차전원 제어</label>
                 <select id="m-edit-power">
                     <option value="">(동작 없음)</option>
                     <option value="1">전체 전원 순차 켜기 (ON)</option>
-                    <option value="0">전체 전원 순차 끄기 (OFF)</option>
+                    <option value="0">전체 전원 순차 끄기 (OFF) · 패널에서 길게 눌러야 실행</option>
                 </select>
             </div>
+
+            <div class="me-section">② 음향</div>
             <div class="form-group">
-                <label>콘솔 스냅샷 번호 (씬 ID)</label>
-                <input type="number" id="m-edit-snap" placeholder="스냅샷을 넘기지 않으려면 빈칸">
+                <label>콘솔 스냅샷 / 씬 번호</label>
+                <input type="number" id="m-edit-snap" list="m-snap-list" placeholder="넘기지 않으려면 빈칸">
+                <datalist id="m-snap-list"></datalist>
             </div>
             <div class="form-group">
-                <label>언뮤트할 채널 (쉼표 구분: ch/1,ch/2)</label>
-                <input type="text" id="m-edit-unmute" placeholder="ch/1,ch/2">
+                <label>채널 뮤트 상태 <span style="opacity:.7">(누를 때마다 변경 없음 → <b style="color:#22c55e">ON</b> → <b style="color:#ef4444">MUTE</b>)</span></label>
+                <div id="m-chip-banks" class="bank-tabs" style="margin-bottom:6px;"></div>
+                <div id="m-chip-grid" class="ch-chip-grid"></div>
+                <details style="margin-top:8px;">
+                    <summary style="font-size:11px; color: var(--text-muted); cursor:pointer;">직접 입력 (고급)</summary>
+                    <div class="me-row" style="margin-top:8px;">
+                        <div class="form-group"><label>언뮤트 (쉼표 구분)</label><input type="text" id="m-edit-unmute" placeholder="ch/1,ch/2" oninput="renderChannelChips()"></div>
+                        <div class="form-group"><label>뮤트 (쉼표 구분)</label><input type="text" id="m-edit-mute" placeholder="ch/3,ch/4" oninput="renderChannelChips()"></div>
+                    </div>
+                </details>
             </div>
-            <div class="form-group">
-                <label>뮤트할 채널 (쉼표 구분: ch/3,ch/4)</label>
-                <input type="text" id="m-edit-mute" placeholder="ch/3,ch/4">
-            </div>
-            <div class="form-group">
-                <label>PTZ 카메라 / 프리셋</label>
-                <div style="display: flex; gap: 8px;">
-                    <input type="number" id="m-edit-ptz-cam" placeholder="카메라 번호" style="width: 50%;">
-                    <input type="number" id="m-edit-ptz" placeholder="프리셋 번호" style="width: 50%;">
+
+            <div class="me-section">③ 카메라 · 영상</div>
+            <div class="me-row three">
+                <div class="form-group">
+                    <label>PTZ 카메라</label>
+                    <select id="m-edit-ptz-cam"></select>
+                </div>
+                <div class="form-group">
+                    <label>PTZ 프리셋</label>
+                    <input type="number" id="m-edit-ptz" min="1" max="255" placeholder="빈칸 = 이동 안 함">
+                </div>
+                <div class="form-group">
+                    <label>스위처 PGM 입력</label>
+                    <select id="m-edit-switcher"></select>
                 </div>
             </div>
+
+            <div class="me-section">④ 조명</div>
             <div class="form-group">
-                <label>비디오 스위처 PGM 채널</label>
-                <input type="number" id="m-edit-switcher" placeholder="예: 2 (CAM 2)">
+                <label>조명 큐 번호 (OSC "Goto Cue")</label>
+                <input type="number" step="0.1" id="m-edit-lighting" placeholder="빈칸 = 조명 변경 안 함">
             </div>
-            <button class="fluent-btn primary" style="width: 100%; height: 42px; margin-top: 12px;" onclick="saveMacroEdit()">저장 완료</button>
+
+            <button class="fluent-btn primary" style="width: 100%; height: 42px; margin-top: 8px;" onclick="saveMacroEdit()">저장 완료</button>
         </div>
     </div>
 
@@ -419,4 +539,4 @@
 
     <script src="app.js"></script>
 </body>
-</html>
+</html>

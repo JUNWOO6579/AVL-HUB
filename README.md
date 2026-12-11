@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh 
 4. `~/avl-hub/.venv` 가상환경에 `requirements.txt` 설치 (websockets, python-osc, PyATEMMax, pyserial)
 5. `/etc/avl-hub.env` 환경 설정 파일 생성 (토큰, LLM 주소)
 6. `avl-hub.service`: 부팅 시 `server.py` 실행, 죽으면 3초 후 자동 재시작
-7. `avl-kiosk.service`: 부팅 시 tty1 에서 cage + chromium 으로 `panel.html` 전체화면
+7. `avl-kiosk.service`: 부팅 시 tty1 에서 cage + chromium 으로 `panel.html` 전체화면 (마우스 커서는 투명 커서 테마로 숨김)
 
 여러 번 실행해도 안전합니다. **코드 업데이트도 같은 명령을 다시 실행**하면 됩니다.
 업데이트할 때마다 기존 `hub_config.json` 은 `~/avl-hub-backups/` 에 날짜별로 백업됩니다.

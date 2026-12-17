@@ -97,7 +97,8 @@ curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh 
 | 옵션 | 설명 |
 |---|---|
 | `--config FILE` | 백업한 `hub_config.json` 복원 |
-| `--token TOKEN` | 웹소켓 접속 토큰(`AVL_HUB_TOKEN`) 설정. 터치 패널에는 자동으로 적용됨 |
+| `--token TOKEN` | 웹소켓 접속 토큰(`AVL_HUB_TOKEN`) 설정. 안 주면 처음 설치 때 자동 생성되고, 끝날 때 `?token=` 이 붙은 접속 주소를 보여 줌. 터치 패널에는 자동으로 적용됨 |
+| `--no-token` | 토큰 없이 운영 (같은 네트워크의 누구나 제어 가능, 시험용으로만) |
 | `--llm-url URL` | 자연어 명령용 LLM 서버 (예: `http://192.168.219.50:11434`) |
 | `--llm-api ollama\|openai` | LLM 서버 종류 |
 | `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:4b`) |

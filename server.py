@@ -10,7 +10,7 @@ import datetime
 import hmac
 import time
 import uuid
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 # 1초마다 요일/시각을 검사해 등록된 매크로를 실행하는 워커 루프
 last_executed_minute = None
@@ -45,7 +45,7 @@ async def scheduler_loop():
         await asyncio.sleep(1)
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
-from consoles import create_console_driver, CONSOLE_REGISTRY
+from consoles import create_console_driver, CONSOLE_REGISTRY, VERIFIED_CONSOLES
 from mixer_api import handle_mixer_message
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
@@ -64,18 +64,18 @@ DEFAULT_DATA = {
     },
     "macros": [
         {"name": "전체 순차 켜기", "desc": "순차전원 ALL ON / 믹서 준비", "power": 1, "snap": 1, "unmutes": ["ch/1"], "ptz_cam": 1, "ptz": 1},
-        {"name": "설교 / 발언", "desc": "강단 마이크 오픈 / 타이트 샷", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
-        {"name": "찬양 / 밴드", "desc": "악기군 오픈 / 와이드 풀샷", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
-        {"name": "성찬 / 기도", "desc": "차분한 조명 / BGM 채널만 오픈", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
+        {"name": "발표 / 발언", "desc": "발표자 마이크 오픈 / 타이트 샷", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
+        {"name": "공연 / 밴드", "desc": "악기군 오픈 / 와이드 풀샷", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
+        {"name": "휴식 / BGM", "desc": "차분한 조명 / BGM 채널만 오픈", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
         {"name": "영상 상영", "desc": "PC 오디오 오픈 / 스위처 PPT", "snap": 1, "unmutes": ["aux/1", "aux/2"], "switcher": 4},
         {"name": "전체 순차 끄기", "desc": "All Mute / 순차전원 OFF", "power": 0, "snap": 1, "mutes": ["ch/1", "ch/2"]}
     ],
     "deck_pages": [
         [
             {"title": "전체 켜기", "icon": "⚡", "macro_idx": 0},
-            {"title": "설교/발언", "icon": "🎙️", "macro_idx": 1},
-            {"title": "찬양/밴드", "icon": "🎸", "macro_idx": 2},
-            {"title": "성찬/기도", "icon": "🕯️", "macro_idx": 3},
+            {"title": "발표/발언", "icon": "🎙️", "macro_idx": 1},
+            {"title": "공연/밴드", "icon": "🎸", "macro_idx": 2},
+            {"title": "휴식/BGM", "icon": "🎵", "macro_idx": 3},
             {"title": "영상 상영", "icon": "🎬", "macro_idx": 4}
         ]
     ],
@@ -402,8 +402,11 @@ async def status_loop():
 # ==============================================================================
 # 5. 명령 디스패처 및 웹소켓 라우팅
 # ==============================================================================
-# 웹소켓 접속 토큰. 환경변수 AVL_HUB_TOKEN 이 비어 있으면 기존처럼 인증 없이 동작
+# 웹소켓 접속 토큰. install.sh 가 자동 생성하며, 비어 있으면 인증 없이 동작(경고 출력)
 AUTH_TOKEN = os.environ.get("AVL_HUB_TOKEN", "").strip()
+if not AUTH_TOKEN:
+    print("[보안 경고] AVL_HUB_TOKEN 이 비어 있어 같은 네트워크의 누구나 제어 화면에 접속할 수 있습니다. "
+          "install.sh 를 다시 실행하면 토큰이 자동으로 만들어집니다.", flush=True)
 
 # 같은 기기(키오스크 패널)에서 온 접속만 허용하는 명령
 LOCAL_ONLY_COMMANDS = {"system_shutdown"}
@@ -531,6 +534,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         conf_to_send = dict(CONFIG)
         conf_to_send["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
         conf_to_send["SUPPORTED_CONSOLES"] = list(CONSOLE_REGISTRY.keys())
+        conf_to_send["VERIFIED_CONSOLES"] = sorted(VERIFIED_CONSOLES)
         await broadcast({"type": "sys_config", "config": conf_to_send})
 
         if active_driver and hasattr(active_driver, "load_metadata"):
@@ -700,6 +704,7 @@ async def ws_handler(websocket):
         conf_payload = dict(CONFIG)
         conf_payload["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
         conf_payload["SUPPORTED_CONSOLES"] = list(CONSOLE_REGISTRY.keys())
+        conf_payload["VERIFIED_CONSOLES"] = sorted(VERIFIED_CONSOLES)
         await websocket.send(json.dumps({
             "type": "sys_config",
             "config": conf_payload
@@ -734,10 +739,37 @@ async def ws_handler(websocket):
 # ==============================================================================
 # 6. 정적 웹 서버 및 메인 진입점
 # ==============================================================================
+# 웹 서버로 내보내는 파일: 프로그램 폴더 맨 위의 화면 파일만. 소스(.py), 설정(hub_config.json),
+# 설치 스크립트, 하위 폴더(docs, tests 등)는 내려받을 수 없다
+PUBLIC_EXTS = {".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".woff", ".woff2", ".ttf"}
+
+
+def _is_public_path(request_path: str) -> bool:
+    path = unquote(urlparse(request_path).path)
+    if path in ("", "/"):
+        return True
+    name = path[1:] if path.startswith("/") else path
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return False
+    return os.path.splitext(name)[1].lower() in PUBLIC_EXTS
+
+
 def run_http_server():
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=BASE_DIR, **kwargs)
+
+        def do_GET(self):
+            if not _is_public_path(self.path):
+                self.send_error(404)
+                return
+            super().do_GET()
+
+        def do_HEAD(self):
+            if not _is_public_path(self.path):
+                self.send_error(404)
+                return
+            super().do_HEAD()
 
         def log_message(self, format, *args):
             pass
@@ -747,7 +779,7 @@ def run_http_server():
         httpd.serve_forever()
 
 # LLM_* 는 환경변수(AVL_LLM_*)가 기준이라 파일에 저장하지 않는다
-PERSIST_SKIP = {"HTTP_PORT", "WS_PORT", "SWITCHER_CONNECTED", "SUPPORTED_CONSOLES",
+PERSIST_SKIP = {"HTTP_PORT", "WS_PORT", "SWITCHER_CONNECTED", "SUPPORTED_CONSOLES", "VERIFIED_CONSOLES",
                 "LLM_URL", "LLM_API", "LLM_MODEL", "LLM_THINK", "LLM_KEEP_ALIVE", "LLM_TIMEOUT"}
 
 def persist_config():

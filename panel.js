@@ -14,9 +14,9 @@ const REPLY_TIMEOUT_MS = 5000; // 서버 응답(macro_state)이 없으면 실패
 
 let deckPages = [[
     { title: "전체 켜기", icon: "⚡", macro_idx: 0 },
-    { title: "설교/발언", icon: "🎙️", macro_idx: 1 },
-    { title: "찬양/밴드", icon: "🎸", macro_idx: 2 },
-    { title: "성찬/기도", icon: "🕯️", macro_idx: 3 },
+    { title: "발표/발언", icon: "🎙️", macro_idx: 1 },
+    { title: "공연/밴드", icon: "🎸", macro_idx: 2 },
+    { title: "휴식/BGM", icon: "🎵", macro_idx: 3 },
     { title: "영상 상영", icon: "🎬", macro_idx: 4 }
 ]];
 let macros = [];

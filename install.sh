@@ -9,7 +9,8 @@
 #     --dir DIR          설치 위치 (기본: ~/avl-hub)
 #     --branch NAME      받을 브랜치 (기본: main)
 #     --config FILE      백업해 둔 hub_config.json 복원
-#     --token TOKEN      웹소켓 접속 토큰(AVL_HUB_TOKEN) 설정
+#     --token TOKEN      웹소켓 접속 토큰(AVL_HUB_TOKEN) 설정 (안 주면 처음 설치 때 자동 생성)
+#     --no-token         토큰 없이 운영 (같은 네트워크의 누구나 제어 가능, 시험용으로만)
 #     --llm-url URL      자연어 명령용 LLM 서버 주소(AVL_LLM_URL) 설정
 #     --llm-api NAME     ollama | openai (AVL_LLM_API)
 #     --llm-model NAME   LLM 모델 이름 (AVL_LLM_MODEL, 기본 qwen3:4b)
@@ -27,6 +28,7 @@ REPO_URL="https://github.com/junwoo6579/avl-hub.git"
 BRANCH="main"
 CONFIG_SRC=""
 TOKEN=""
+NO_TOKEN=0
 LLM_URL=""
 LLM_API=""
 LLM_MODEL=""
@@ -55,6 +57,7 @@ while [ $# -gt 0 ]; do
         --branch)     BRANCH="$2"; shift 2 ;;
         --config)     CONFIG_SRC="$2"; shift 2 ;;
         --token)      TOKEN="$2"; shift 2 ;;
+        --no-token)   NO_TOKEN=1; shift ;;
         --llm-url)    LLM_URL="$2"; shift 2 ;;
         --llm-api)    LLM_API="$2"; shift 2 ;;
         --llm-model)  LLM_MODEL="$2"; shift 2 ;;
@@ -158,7 +161,7 @@ step "4/6 환경 설정 파일 ($ENV_FILE)"
 if [ ! -f "$ENV_FILE" ]; then
     $SUDO tee "$ENV_FILE" >/dev/null <<'EOF'
 # AVL 허브 환경 설정. 수정 후: sudo systemctl restart avl-hub avl-kiosk
-# 웹소켓 접속 토큰 (비우면 인증 없이 동작)
+# 웹소켓 접속 토큰. 설치 때 자동 생성되며, 비우면 인증 없이 동작(권장하지 않음)
 AVL_HUB_TOKEN=
 # 자연어 명령용 LLM 서버 (비우면 내장 규칙 파서만 사용)
 AVL_LLM_URL=
@@ -183,6 +186,13 @@ set_env() {
     fi
 }
 set_env AVL_HUB_TOKEN "$TOKEN"
+# 토큰이 비어 있으면 자동 생성 (공공기관 보안성 검토 대비: 기본값을 '인증 켬'으로)
+CUR_TOKEN="$($SUDO grep '^AVL_HUB_TOKEN=' "$ENV_FILE" | head -n1 | cut -d= -f2-)"
+if [ -z "$CUR_TOKEN" ] && [ "$NO_TOKEN" -eq 0 ]; then
+    CUR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+    set_env AVL_HUB_TOKEN "$CUR_TOKEN"
+    echo "[*] 접속 토큰을 새로 만들었습니다. 태블릿·노트북은 아래 주소로 한 번 접속하면 기억합니다."
+fi
 set_env AVL_LLM_URL "$LLM_URL"
 set_env AVL_LLM_API "$LLM_API"
 set_env AVL_LLM_MODEL "$LLM_MODEL"
@@ -299,8 +309,11 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "=================================================================="
 echo " 설치 완료"
-echo "  관리자 화면:  http://${IP:-<파이IP>}:8080/index.html"
-echo "  터치 패널:    http://${IP:-<파이IP>}:8080/panel.html"
+TOKEN_QS=""
+[ -n "${CUR_TOKEN:-}" ] && TOKEN_QS="?token=${CUR_TOKEN}"
+echo "  관리자 화면:  http://${IP:-<파이IP>}:8080/index.html${TOKEN_QS}"
+echo "  터치 패널:    http://${IP:-<파이IP>}:8080/panel.html${TOKEN_QS}"
+[ -z "$TOKEN_QS" ] && echo "  [!] 접속 토큰이 없습니다. 같은 네트워크의 누구나 제어할 수 있습니다."
 echo "  서버 상태:    sudo systemctl status avl-hub"
 echo "  서버 로그:    journalctl -u avl-hub -f"
 echo "  설정 백업 폴더: $BACKUP_DIR"

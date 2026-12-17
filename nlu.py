@@ -210,7 +210,7 @@ def _system_prompt(catalog):
     macros = ", ".join(f'"{m["name"]}"' for m in catalog["macros"]) or "(없음)"
     aliases = ", ".join(f'{k}={v}' for k, v in catalog["aliases"].items()) or "(없음)"
     return (
-        "너는 공연/예배 음향·영상·조명 컨트롤러의 명령 해석기다. 사용자의 한국어 명령을 JSON 으로만 바꾼다.\n"
+        "너는 회의·행사·공연 음향·영상·조명 컨트롤러의 명령 해석기다. 사용자의 한국어 명령을 JSON 으로만 바꾼다.\n"
         f"action 종류: {', '.join(ALLOWED_ACTIONS)}\n"
         "- run_macro: macro 에 아래 매크로 이름 중 하나를 그대로 쓴다\n"
         "- mute / unmute: target 은 ch/N, aux/N, dca/N, main/1 형식 또는 별칭\n"

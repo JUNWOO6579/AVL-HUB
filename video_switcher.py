@@ -107,9 +107,44 @@ class AsciiDriver(BaseSwitcherDriver):
             print(f"[Ascii Driver Error] {e}")
             return False
 
+# 검증 단계. 실기에서 확인한 기종만 verified, 드라이버는 있으나 실기 미확인은 protocol,
+# 전용 드라이버가 없는 기종은 planned(선택 불가, 출시 전 장비를 빌려 시험한 뒤 올린다)
+STATUS_LABELS = {"verified": "실기 검증", "protocol": "프로토콜 시험", "planned": "준비 중"}
+_VERIFIED = {"atem_mini"}
+_PLANNED_PROTOS = {"panasonic", "vmix_tcp"}
+_PLANNED_KEYS = {"roland_v8hd", "generic_visca"}
+
+for _key, _info in SUPPORTED_SWITCHERS.items():
+    if _key in _VERIFIED:
+        _info["status"] = "verified"
+    elif _info.get("proto") in _PLANNED_PROTOS or _key in _PLANNED_KEYS:
+        _info["status"] = "planned"
+    else:
+        _info["status"] = "protocol"
+
+
+class UnsupportedSwitcher(BaseSwitcherDriver):
+    """전용 드라이버가 없는 기종. 다른 기종의 명령을 잘못 보내지 않도록 아무것도 전송하지 않는다."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def connect(self, ip: str, port: int = None) -> bool:
+        print(f"[SWITCHER] {self.name} 은 드라이버 준비 중입니다. 명령을 보내지 않습니다.", flush=True)
+        return False
+
+    def is_connected(self) -> bool:
+        return False
+
+    def set_program(self, ch: int) -> bool:
+        return False
+
+
 # 팩토리 생성자
 def create_switcher_driver(model_key: str):
     info = SUPPORTED_SWITCHERS.get(model_key, SUPPORTED_SWITCHERS["atem_mini"])
+    if info.get("status") == "planned":
+        return UnsupportedSwitcher(info.get("name", model_key))
     proto = info.get("proto")
     if proto == "atem":
         return AtemDriver()

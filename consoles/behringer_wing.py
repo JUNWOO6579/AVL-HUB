@@ -60,7 +60,7 @@ class WingDriver(OSCParamMixin, UDPConsoleDriver):
     PATHS = {"ch": "/ch/{n}", "aux": "/aux/{n}", "bus": "/bus/{n}", "mtx": "/mtx/{n}",
              "dca": "/dca/{n}", "main": "/main/{n}"}
 
-    def __init__(self, target_ip="192.168.219.106", port=None, name=None, options=None):
+    def __init__(self, target_ip="", port=None, name=None, options=None):
         super().__init__(target_ip, port, name, options)
         self.show_list = []
         self._recall_lock = asyncio.Lock()

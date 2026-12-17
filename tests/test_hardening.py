@@ -49,11 +49,31 @@ class TestNeutralDefaults(unittest.TestCase):
     def test_default_scenes_have_no_religious_terms(self):
         text = ""
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for name in ("server.py", "consoles.py", "app.js", "panel.js", "index.html", "nlu.py"):
+        for name in ("server.py", "app.js", "panel.js", "index.html", "nlu.py"):
             with open(os.path.join(root, name), encoding="utf-8") as f:
                 text += f.read()
         for w in self.WORDS:
             self.assertNotIn(w, text, w)
+
+
+class TestNoDefaultIp(unittest.TestCase):
+    """현장마다 다른 장비 IP 는 기본값이 없고, 비어 있으면 명령을 보내지 않는다."""
+
+    def test_config_has_no_preset_device_ips(self):
+        for key in ("AUDIO_IP", "SWITCHER_IP", "LIGHT_IP", "POWER_IP"):
+            self.assertEqual(server.CONFIG[key], "", key)
+        for cam in server.CONFIG["PTZ_CAMERAS"].values():
+            self.assertEqual(cam["ip"], "")
+
+    def test_empty_ip_sends_nothing(self):
+        from unittest import mock
+        fake = mock.MagicMock()
+        with mock.patch.object(server, "aux_sock", fake):
+            server.send_lighting_cue(1)
+            server.send_power_relay(1, 1)
+        fake.sendto.assert_not_called()
+        self.assertFalse(server.init_switcher_driver("atem_mini", ""))
+        self.assertIsNone(server.active_switcher)
 
 
 if __name__ == "__main__":

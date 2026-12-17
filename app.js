@@ -10,7 +10,7 @@ let editScheduleIdx = null;
 
 // 비디오 스위처 전역 상태
 let switcherCatalog = {};
-let currentSwitcherConf = { model: "atem_mini", ip: "192.168.219.10" };
+let currentSwitcherConf = { model: "atem_mini", ip: "" };
 let currentActiveSwitcherChannel = 1;
 let currentPreviewChannel = null;
 
@@ -684,10 +684,10 @@ function renderPTZCamTabs() {
 
     if (!currentServerConfig.PTZ_CAMERAS || Object.keys(currentServerConfig.PTZ_CAMERAS).length === 0) {
         currentServerConfig.PTZ_CAMERAS = {
-            "1": { name: "CAM 1", ip: "192.168.219.131", port: 52381 },
-            "2": { name: "CAM 2", ip: "192.168.219.132", port: 52381 },
-            "3": { name: "CAM 3", ip: "192.168.219.133", port: 52381 },
-            "4": { name: "CAM 4", ip: "192.168.219.134", port: 52381 }
+            "1": { name: "CAM 1", ip: "", port: 52381 },
+            "2": { name: "CAM 2", ip: "", port: 52381 },
+            "3": { name: "CAM 3", ip: "", port: 52381 },
+            "4": { name: "CAM 4", ip: "", port: 52381 }
         };
     }
 
@@ -764,7 +764,7 @@ function addNewPTZCam() {
 
     currentServerConfig.PTZ_CAMERAS[String(nextNum)] = {
         name: `CAM ${nextNum}`,
-        ip: `192.168.219.${130 + nextNum}`,
+        ip: "",
         port: 52381
     };
 

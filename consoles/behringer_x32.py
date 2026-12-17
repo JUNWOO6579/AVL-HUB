@@ -59,7 +59,7 @@ class X32Driver(OSCParamMixin, UDPConsoleDriver):
     KEEPALIVE_INTERVAL = 5.0
     SCENE_COUNT = 100  # X32 씬 000~099
 
-    def __init__(self, target_ip="192.168.219.107", port=None, name=None, options=None):
+    def __init__(self, target_ip="", port=None, name=None, options=None):
         super().__init__(target_ip, port, name, options)
 
     # 대상 -> OSC 경로 (페이더, 온) ---------------------------------------

@@ -46,6 +46,7 @@ async def scheduler_loop():
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
 from consoles import create_console_driver, CONSOLE_REGISTRY, VERIFIED_CONSOLES
+from consoles.generic import NotConfiguredConsole
 from mixer_api import handle_mixer_message
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
@@ -59,7 +60,7 @@ MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
 DEFAULT_DATA = {
     "switcher": {
         "model": "atem_mini",
-        "ip": "192.168.219.10",
+        "ip": "",
         "enabled": True
     },
     "macros": [
@@ -109,28 +110,32 @@ def save_hub_data(data):
 # ==============================================================================
 # 1. 통합 네트워크 설정
 # ==============================================================================
+# 장비 IP 는 현장마다 다르므로 기본값을 비워 둔다. 하드웨어 설정 > 장비 찾기(자동 검색)나
+# 직접 입력으로 채우면 hub_config.json 에 저장된다. 비어 있는 장비에는 명령을 보내지 않는다
+NO_IP_MSG = "하드웨어 설정 > 장비 찾기에서 IP 를 입력하세요."
+
 CONFIG = {
     "AUDIO_TYPE": "WING",
-    "AUDIO_IP": "192.168.219.106",
+    "AUDIO_IP": "",
     "AUDIO_PORT": 2223,
 
     "SWITCHER_MODEL": "atem_mini",
-    "SWITCHER_IP": "192.168.219.10",
+    "SWITCHER_IP": "",
 
-    "LIGHT_IP": "192.168.219.120",
+    "LIGHT_IP": "",
     "LIGHT_PORT": 8000,
 
     "PTZ_MODE": "IP",
     "PTZ_SERIAL_PORT": "/dev/ttyUSB0",
     "PTZ_BAUDRATE": 9600,
     "PTZ_CAMERAS": {
-        "1": {"ip": "192.168.219.131", "port": 52381},
-        "2": {"ip": "192.168.219.132", "port": 52381},
-        "3": {"ip": "192.168.219.133", "port": 52381},
-        "4": {"ip": "192.168.219.134", "port": 52381}
+        "1": {"ip": "", "port": 52381},
+        "2": {"ip": "", "port": 52381},
+        "3": {"ip": "", "port": 52381},
+        "4": {"ip": "", "port": 52381}
     },
 
-    "POWER_IP": "192.168.219.140",
+    "POWER_IP": "",
     "POWER_PORT": 4001,
     "HTTP_PORT": 8080,
     "WS_PORT": 8765,
@@ -189,7 +194,10 @@ def init_audio_driver(console_type: str, ip: str, port: int = None):
 
     # 콘솔별 추가 설정(스냅샷 이름, MIDI 채널, Generic OSC 주소 등)은 hub_config.json 의 console_options
     options = load_hub_data().get("console_options", {}).get(console_type, {})
-    active_driver = create_console_driver(console_type, ip, CONFIG["AUDIO_PORT"], options)
+    if not ip:
+        active_driver = NotConfiguredConsole(ip, CONFIG["AUDIO_PORT"], None, options, reason=f"콘솔 IP 미설정. {NO_IP_MSG}")
+    else:
+        active_driver = create_console_driver(console_type, ip, CONFIG["AUDIO_PORT"], options)
     active_driver.bind_broadcast(sync_broadcast)
     print(f"[*] 오디오 드라이버 준비 완료: {console_type} ({ip}:{CONFIG['AUDIO_PORT']})", flush=True)
 
@@ -200,6 +208,12 @@ def init_switcher_driver(model: str, ip: str):
             active_switcher.disconnect()
         except Exception:
             pass
+    if not ip:
+        active_switcher = None
+        CONFIG["SWITCHER_MODEL"] = model
+        CONFIG["SWITCHER_IP"] = ""
+        print(f"[*] 비디오 스위처 IP 미설정. {NO_IP_MSG}", flush=True)
+        return False
     try:
         active_switcher = create_switcher_driver(model)
         connected = active_switcher.connect(ip)
@@ -230,6 +244,9 @@ def send_switcher_cut(channel: int):
 
 def send_lighting_cue(cue_num: float):
     cue_str = f"Goto Cue {float(cue_num):g}"
+    if not CONFIG.get("LIGHT_IP"):
+        print(f"[LIGHT] 조명 IP 미설정. {NO_IP_MSG}", flush=True)
+        return
     addr = b"/cmd\x00" + b",s\x00\x00" + cue_str.encode("ascii") + b"\x00"
     while len(addr) % 4 != 0:
         addr += b"\x00"
@@ -239,6 +256,9 @@ def send_lighting_cue(cue_num: float):
         print(f"[LIGHT ERR] {e}", flush=True)
 
 def send_power_relay(channel: int, state: int):
+    if not CONFIG.get("POWER_IP"):
+        print(f"[POWER] 전원 장치 IP 미설정. {NO_IP_MSG}", flush=True)
+        return
     cmd = f"RELAY,{channel},{state}\r\n".encode("ascii")
     try:
         aux_sock.sendto(cmd, (CONFIG["POWER_IP"], CONFIG["POWER_PORT"]))
@@ -525,7 +545,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             await asyncio.to_thread(
                 init_switcher_driver,
                 CONFIG.get("SWITCHER_MODEL", "atem_mini"),
-                CONFIG.get("SWITCHER_IP", "192.168.219.10"),
+                CONFIG.get("SWITCHER_IP", ""),
             )
 
         ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
@@ -565,7 +585,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             await asyncio.to_thread(
                 init_switcher_driver,
                 new_switcher.get("model", "atem_mini"),
-                new_switcher.get("ip", "192.168.219.10"),
+                new_switcher.get("ip", ""),
             )
 
         # aliases 등 UI 가 모르는 키도 보존

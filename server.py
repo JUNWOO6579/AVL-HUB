@@ -5,12 +5,13 @@ import http.server
 import socketserver
 import threading
 import os
+import shutil
 import websockets
 import datetime
 import hmac
 import time
 import uuid
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 # 1초마다 요일/시각을 검사해 등록된 매크로를 실행하는 워커 루프
 last_executed_minute = None
@@ -45,36 +46,40 @@ async def scheduler_loop():
         await asyncio.sleep(1)
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
-from consoles import create_console_driver, CONSOLE_REGISTRY
+from consoles import create_console_driver, CONSOLE_REGISTRY, VERIFIED_CONSOLES
+from consoles.generic import NotConfiguredConsole
 from mixer_api import handle_mixer_message
 from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 import nlu
 import discovery
+import audit
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
+# 저장소에는 예시만 두고, 현장 설정(hub_config.json)은 git 에 올리지 않는다 (.gitignore)
+EXAMPLE_FILE = os.path.join(BASE_DIR, "hub_config.example.json")
 
 DEFAULT_DATA = {
     "switcher": {
         "model": "atem_mini",
-        "ip": "192.168.219.10",
+        "ip": "",
         "enabled": True
     },
     "macros": [
         {"name": "전체 순차 켜기", "desc": "순차전원 ALL ON / 믹서 준비", "power": 1, "snap": 1, "unmutes": ["ch/1"], "ptz_cam": 1, "ptz": 1},
-        {"name": "설교 / 발언", "desc": "강단 마이크 오픈 / 타이트 샷", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
-        {"name": "찬양 / 밴드", "desc": "악기군 오픈 / 와이드 풀샷", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
-        {"name": "성찬 / 기도", "desc": "차분한 조명 / BGM 채널만 오픈", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
+        {"name": "발표 / 발언", "desc": "발표자 마이크 오픈 / 타이트 샷", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
+        {"name": "공연 / 밴드", "desc": "악기군 오픈 / 와이드 풀샷", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
+        {"name": "휴식 / BGM", "desc": "차분한 조명 / BGM 채널만 오픈", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
         {"name": "영상 상영", "desc": "PC 오디오 오픈 / 스위처 PPT", "snap": 1, "unmutes": ["aux/1", "aux/2"], "switcher": 4},
         {"name": "전체 순차 끄기", "desc": "All Mute / 순차전원 OFF", "power": 0, "snap": 1, "mutes": ["ch/1", "ch/2"]}
     ],
     "deck_pages": [
         [
             {"title": "전체 켜기", "icon": "⚡", "macro_idx": 0},
-            {"title": "설교/발언", "icon": "🎙️", "macro_idx": 1},
-            {"title": "찬양/밴드", "icon": "🎸", "macro_idx": 2},
-            {"title": "성찬/기도", "icon": "🕯️", "macro_idx": 3},
+            {"title": "발표/발언", "icon": "🎙️", "macro_idx": 1},
+            {"title": "공연/밴드", "icon": "🎸", "macro_idx": 2},
+            {"title": "휴식/BGM", "icon": "🎵", "macro_idx": 3},
             {"title": "영상 상영", "icon": "🎬", "macro_idx": 4}
         ]
     ],
@@ -84,7 +89,18 @@ DEFAULT_DATA = {
     ]
 }
 
+def _ensure_hub_config():
+    """처음 실행이면 예시 설정을 현장 설정 파일로 복사한다."""
+    if not os.path.exists(MACRO_FILE) and os.path.exists(EXAMPLE_FILE):
+        try:
+            shutil.copyfile(EXAMPLE_FILE, MACRO_FILE)
+            print(f"[*] 예시 설정으로 {MACRO_FILE} 생성", flush=True)
+        except OSError as e:
+            print(f"[CONFIG INIT ERR] {e}", flush=True)
+
+
 def load_hub_data():
+    _ensure_hub_config()
     if os.path.exists(MACRO_FILE):
         try:
             with open(MACRO_FILE, "r", encoding="utf-8") as f:
@@ -108,28 +124,32 @@ def save_hub_data(data):
 # ==============================================================================
 # 1. 통합 네트워크 설정
 # ==============================================================================
+# 장비 IP 는 현장마다 다르므로 기본값을 비워 둔다. 하드웨어 설정 > 장비 찾기(자동 검색)나
+# 직접 입력으로 채우면 hub_config.json 에 저장된다. 비어 있는 장비에는 명령을 보내지 않는다
+NO_IP_MSG = "하드웨어 설정 > 장비 찾기에서 IP 를 입력하세요."
+
 CONFIG = {
     "AUDIO_TYPE": "WING",
-    "AUDIO_IP": "192.168.219.106",
+    "AUDIO_IP": "",
     "AUDIO_PORT": 2223,
 
     "SWITCHER_MODEL": "atem_mini",
-    "SWITCHER_IP": "192.168.219.10",
+    "SWITCHER_IP": "",
 
-    "LIGHT_IP": "192.168.219.120",
+    "LIGHT_IP": "",
     "LIGHT_PORT": 8000,
 
     "PTZ_MODE": "IP",
     "PTZ_SERIAL_PORT": "/dev/ttyUSB0",
     "PTZ_BAUDRATE": 9600,
     "PTZ_CAMERAS": {
-        "1": {"ip": "192.168.219.131", "port": 52381},
-        "2": {"ip": "192.168.219.132", "port": 52381},
-        "3": {"ip": "192.168.219.133", "port": 52381},
-        "4": {"ip": "192.168.219.134", "port": 52381}
+        "1": {"ip": "", "port": 52381},
+        "2": {"ip": "", "port": 52381},
+        "3": {"ip": "", "port": 52381},
+        "4": {"ip": "", "port": 52381}
     },
 
-    "POWER_IP": "192.168.219.140",
+    "POWER_IP": "",
     "POWER_PORT": 4001,
     "HTTP_PORT": 8080,
     "WS_PORT": 8765,
@@ -139,7 +159,10 @@ CONFIG = {
     #     llama.cpp llama-server: AVL_LLM_URL=http://192.168.219.50:8081 AVL_LLM_API=openai
     "LLM_URL": os.environ.get("AVL_LLM_URL", ""),
     "LLM_API": os.environ.get("AVL_LLM_API", "ollama"),
-    "LLM_MODEL": os.environ.get("AVL_LLM_MODEL", "qwen3:8b"),
+    # TX-C(N100 8GB) 기준 3~4B 모델 권장. 공공기관 납품은 출처가 분명한 모델(docs/LLM.md)
+    "LLM_MODEL": os.environ.get("AVL_LLM_MODEL", "qwen3:4b"),
+    "LLM_THINK": os.environ.get("AVL_LLM_THINK", ""),
+    "LLM_KEEP_ALIVE": os.environ.get("AVL_LLM_KEEP_ALIVE", "-1"),
     "LLM_TIMEOUT": 30
 }
 
@@ -185,7 +208,10 @@ def init_audio_driver(console_type: str, ip: str, port: int = None):
 
     # 콘솔별 추가 설정(스냅샷 이름, MIDI 채널, Generic OSC 주소 등)은 hub_config.json 의 console_options
     options = load_hub_data().get("console_options", {}).get(console_type, {})
-    active_driver = create_console_driver(console_type, ip, CONFIG["AUDIO_PORT"], options)
+    if not ip:
+        active_driver = NotConfiguredConsole(ip, CONFIG["AUDIO_PORT"], None, options, reason=f"콘솔 IP 미설정. {NO_IP_MSG}")
+    else:
+        active_driver = create_console_driver(console_type, ip, CONFIG["AUDIO_PORT"], options)
     active_driver.bind_broadcast(sync_broadcast)
     print(f"[*] 오디오 드라이버 준비 완료: {console_type} ({ip}:{CONFIG['AUDIO_PORT']})", flush=True)
 
@@ -196,6 +222,12 @@ def init_switcher_driver(model: str, ip: str):
             active_switcher.disconnect()
         except Exception:
             pass
+    if not ip:
+        active_switcher = None
+        CONFIG["SWITCHER_MODEL"] = model
+        CONFIG["SWITCHER_IP"] = ""
+        print(f"[*] 비디오 스위처 IP 미설정. {NO_IP_MSG}", flush=True)
+        return False
     try:
         active_switcher = create_switcher_driver(model)
         connected = active_switcher.connect(ip)
@@ -226,6 +258,9 @@ def send_switcher_cut(channel: int):
 
 def send_lighting_cue(cue_num: float):
     cue_str = f"Goto Cue {float(cue_num):g}"
+    if not CONFIG.get("LIGHT_IP"):
+        print(f"[LIGHT] 조명 IP 미설정. {NO_IP_MSG}", flush=True)
+        return
     addr = b"/cmd\x00" + b",s\x00\x00" + cue_str.encode("ascii") + b"\x00"
     while len(addr) % 4 != 0:
         addr += b"\x00"
@@ -235,6 +270,9 @@ def send_lighting_cue(cue_num: float):
         print(f"[LIGHT ERR] {e}", flush=True)
 
 def send_power_relay(channel: int, state: int):
+    if not CONFIG.get("POWER_IP"):
+        print(f"[POWER] 전원 장치 IP 미설정. {NO_IP_MSG}", flush=True)
+        return
     cmd = f"RELAY,{channel},{state}\r\n".encode("ascii")
     try:
         aux_sock.sendto(cmd, (CONFIG["POWER_IP"], CONFIG["POWER_PORT"]))
@@ -334,19 +372,13 @@ async def reachability_loop():
 
 def _switcher_inputs():
     """ATEM 이면 실제 PGM/PVW 입력 번호를 읽어 온다 (PKC3500/하드웨어 패널에서 바꿔도 반영)"""
-    pgm = pvw = None
-    sw = getattr(active_switcher, "switcher", None)
-    if sw is not None and getattr(sw, "connected", False):
-        for attr, slot in (("programInput", "pgm"), ("previewInput", "pvw")):
-            try:
-                src = getattr(sw, attr)[0].videoSource
-                val = getattr(src, "value", src)
-                val = int(val)
-                if slot == "pgm": pgm = val
-                else: pvw = val
-            except Exception:
-                pass
-    return pgm, pvw
+    get = getattr(active_switcher, "get_inputs", None)
+    if get is None or not active_switcher.is_connected():
+        return None, None
+    try:
+        return get()
+    except Exception:
+        return None, None
 
 def build_status():
     sw_ok = bool(active_switcher and active_switcher.is_connected())
@@ -398,8 +430,11 @@ async def status_loop():
 # ==============================================================================
 # 5. 명령 디스패처 및 웹소켓 라우팅
 # ==============================================================================
-# 웹소켓 접속 토큰. 환경변수 AVL_HUB_TOKEN 이 비어 있으면 기존처럼 인증 없이 동작
+# 웹소켓 접속 토큰. install.sh 가 자동 생성하며, 비어 있으면 인증 없이 동작(경고 출력)
 AUTH_TOKEN = os.environ.get("AVL_HUB_TOKEN", "").strip()
+if not AUTH_TOKEN:
+    print("[보안 경고] AVL_HUB_TOKEN 이 비어 있어 같은 네트워크의 누구나 제어 화면에 접속할 수 있습니다. "
+          "install.sh 를 다시 실행하면 토큰이 자동으로 만들어집니다.", flush=True)
 
 # 같은 기기(키오스크 패널)에서 온 접속만 허용하는 명령
 LOCAL_ONLY_COMMANDS = {"system_shutdown"}
@@ -444,6 +479,10 @@ async def _run_nl_plan(entry: dict) -> list:
             await dispatch(cmd, source="nl")
         done.append(step["label"])
     return done
+
+
+def _ws_ip(websocket):
+    return _client_ip(websocket) if websocket is not None else None
 
 
 def _client_ip(websocket) -> str:
@@ -514,7 +553,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             await asyncio.to_thread(
                 init_switcher_driver,
                 CONFIG.get("SWITCHER_MODEL", "atem_mini"),
-                CONFIG.get("SWITCHER_IP", "192.168.219.10"),
+                CONFIG.get("SWITCHER_IP", ""),
             )
 
         ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
@@ -523,6 +562,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         conf_to_send = dict(CONFIG)
         conf_to_send["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
         conf_to_send["SUPPORTED_CONSOLES"] = list(CONSOLE_REGISTRY.keys())
+        conf_to_send["VERIFIED_CONSOLES"] = sorted(VERIFIED_CONSOLES)
         await broadcast({"type": "sys_config", "config": conf_to_send})
 
         if active_driver and hasattr(active_driver, "load_metadata"):
@@ -553,7 +593,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             await asyncio.to_thread(
                 init_switcher_driver,
                 new_switcher.get("model", "atem_mini"),
-                new_switcher.get("ip", "192.168.219.10"),
+                new_switcher.get("ip", ""),
             )
 
         # aliases 등 UI 가 모르는 키도 보존
@@ -648,6 +688,9 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             plan_id = uuid.uuid4().hex[:12]
             PENDING_PLANS[plan_id] = {"created": time.time(), "text": plan["text"], "steps": plan["steps"]}
         print(f"[NL] '{plan['text']}' -> {[s['label'] for s in plan['steps']]} ({plan['source']})", flush=True)
+        audit.record("preview", source=source, client=_ws_ip(websocket), plan_id=plan_id, text=plan["text"],
+                     parser=plan["source"], steps=[s["label"] for s in plan["steps"]],
+                     errors=plan["errors"], clarify=plan["clarify"])
         return {
             "type": "nl_plan",
             "plan_id": plan_id,
@@ -663,9 +706,12 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         plan_id = str(data.get("plan_id", ""))
         entry = PENDING_PLANS.pop(plan_id, None)
         if not entry:
+            audit.record("expired", source=source, client=_ws_ip(websocket), plan_id=plan_id)
             return {"type": "nl_result", "ok": False, "plan_id": plan_id,
                     "error": "계획이 만료되었거나 없어요. 다시 미리보기 해주세요."}
         done = await _run_nl_plan(entry)
+        audit.record("execute", source=source, client=_ws_ip(websocket), plan_id=plan_id,
+                     text=entry["text"], executed=done)
         await broadcast({"type": "system", "log": f"✔ 자연어 명령 실행: {entry['text']}"})
         return {"type": "nl_result", "ok": True, "plan_id": plan_id, "executed": done}
 
@@ -686,6 +732,7 @@ async def ws_handler(websocket):
         conf_payload = dict(CONFIG)
         conf_payload["SWITCHER_CONNECTED"] = active_switcher.is_connected() if active_switcher else False
         conf_payload["SUPPORTED_CONSOLES"] = list(CONSOLE_REGISTRY.keys())
+        conf_payload["VERIFIED_CONSOLES"] = sorted(VERIFIED_CONSOLES)
         await websocket.send(json.dumps({
             "type": "sys_config",
             "config": conf_payload
@@ -720,10 +767,37 @@ async def ws_handler(websocket):
 # ==============================================================================
 # 6. 정적 웹 서버 및 메인 진입점
 # ==============================================================================
+# 웹 서버로 내보내는 파일: 프로그램 폴더 맨 위의 화면 파일만. 소스(.py), 설정(hub_config.json),
+# 설치 스크립트, 하위 폴더(docs, tests 등)는 내려받을 수 없다
+PUBLIC_EXTS = {".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".woff", ".woff2", ".ttf"}
+
+
+def _is_public_path(request_path: str) -> bool:
+    path = unquote(urlparse(request_path).path)
+    if path in ("", "/"):
+        return True
+    name = path[1:] if path.startswith("/") else path
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return False
+    return os.path.splitext(name)[1].lower() in PUBLIC_EXTS
+
+
 def run_http_server():
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=BASE_DIR, **kwargs)
+
+        def do_GET(self):
+            if not _is_public_path(self.path):
+                self.send_error(404)
+                return
+            super().do_GET()
+
+        def do_HEAD(self):
+            if not _is_public_path(self.path):
+                self.send_error(404)
+                return
+            super().do_HEAD()
 
         def log_message(self, format, *args):
             pass
@@ -733,8 +807,8 @@ def run_http_server():
         httpd.serve_forever()
 
 # LLM_* 는 환경변수(AVL_LLM_*)가 기준이라 파일에 저장하지 않는다
-PERSIST_SKIP = {"HTTP_PORT", "WS_PORT", "SWITCHER_CONNECTED", "SUPPORTED_CONSOLES",
-                "LLM_URL", "LLM_API", "LLM_MODEL", "LLM_TIMEOUT"}
+PERSIST_SKIP = {"HTTP_PORT", "WS_PORT", "SWITCHER_CONNECTED", "SUPPORTED_CONSOLES", "VERIFIED_CONSOLES",
+                "LLM_URL", "LLM_API", "LLM_MODEL", "LLM_THINK", "LLM_KEEP_ALIVE", "LLM_TIMEOUT"}
 
 def persist_config():
     """하드웨어 설정 탭에서 바꾼 값(IP/포트/PTZ 카메라 등)을 hub_config.json 에 저장 → 재부팅 후에도 유지"""
@@ -768,6 +842,8 @@ async def main():
     asyncio.create_task(scheduler_loop())
     asyncio.create_task(status_loop())
     asyncio.create_task(reachability_loop())
+    if CONFIG.get("LLM_URL"):
+        asyncio.create_task(asyncio.to_thread(nlu.warm_up, CONFIG))
 
     async with websockets.serve(ws_handler, "0.0.0.0", CONFIG["WS_PORT"]):
         print(f"=== Unified Master Controller Ready: http://localhost:{CONFIG['HTTP_PORT']}/index.html ===", flush=True)

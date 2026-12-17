@@ -75,7 +75,7 @@ class YamahaRCPDriver(TCPConsoleDriver):
     KEEPALIVE_INTERVAL = 10.0
     PROFILE = "DM3"
 
-    def __init__(self, target_ip="192.168.219.109", port=None, name=None, options=None):
+    def __init__(self, target_ip="", port=None, name=None, options=None):
         super().__init__(target_ip, port, name or self.MODEL_NAME, options)
         self.p = dict(PROFILES[self.PROFILE])
         self.p.update({k: v for k, v in self.options.items() if k in self.p})  # 옵션으로 덮어쓰기 가능

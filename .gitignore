@@ -11,3 +11,6 @@ __pycache__/
 # 임시 저장본
 *.save
 *.tmp
+
+# 현장 설정 (장비 IP, 장면). 저장소에는 hub_config.example.json 만 둔다
+hub_config.json

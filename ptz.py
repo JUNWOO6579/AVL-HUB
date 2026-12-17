@@ -68,10 +68,10 @@ class PTZController:
                     print(f"[PTZ RS422 ERR] {e}")
             return
 
-        cam_info = cam_table.get(str(cam_num), {
-            "ip": f"192.168.219.{130 + int(cam_num)}",
-            "port": 52381
-        })
+        cam_info = cam_table.get(str(cam_num)) or {}
+        if not cam_info.get("ip"):
+            print(f"[PTZ] CAM {cam_num} IP 미설정. 하드웨어 설정 > 장비 찾기에서 입력하세요.")
+            return
         packet = bytes([0x81]) + body
         if cam_info.get("proto") == "sony":
             PTZController._seq = (PTZController._seq + 1) & 0xFFFFFFFF

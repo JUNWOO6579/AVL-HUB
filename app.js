@@ -10,15 +10,15 @@ let editScheduleIdx = null;
 
 // 비디오 스위처 전역 상태
 let switcherCatalog = {};
-let currentSwitcherConf = { model: "atem_mini", ip: "192.168.219.10" };
+let currentSwitcherConf = { model: "atem_mini", ip: "" };
 let currentActiveSwitcherChannel = 1;
 let currentPreviewChannel = null;
 
 const defaultMacros = [
     { name: "전체 순차 켜기", desc: "순차전원 ALL ON / 믹서 준비", power: 1, snap: 1, unmutes: ["ch/1"], ptz_cam: 1, ptz: 1 },
-    { name: "설교 / 발언", desc: "강단 마이크 오픈 / 타이트 샷", snap: 2, unmutes: ["ch/1"], mutes: ["ch/2","ch/3"], ptz_cam: 1, ptz: 2, switcher: 2 },
-    { name: "찬양 / 밴드", desc: "악기군 오픈 / 와이드 풀샷", snap: 3, unmutes: ["ch/1","ch/2","ch/3","ch/4","ch/5","ch/6","ch/7","ch/8"], ptz_cam: 2, ptz: 3, switcher: 1 },
-    { name: "성찬 / 기도", desc: "차분한 조명 / BGM 채널만 오픈", snap: 1, unmutes: ["ch/5"], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 4 },
+    { name: "발표 / 발언", desc: "발표자 마이크 오픈 / 타이트 샷", snap: 2, unmutes: ["ch/1"], mutes: ["ch/2","ch/3"], ptz_cam: 1, ptz: 2, switcher: 2 },
+    { name: "공연 / 밴드", desc: "악기군 오픈 / 와이드 풀샷", snap: 3, unmutes: ["ch/1","ch/2","ch/3","ch/4","ch/5","ch/6","ch/7","ch/8"], ptz_cam: 2, ptz: 3, switcher: 1 },
+    { name: "휴식 / BGM", desc: "차분한 조명 / BGM 채널만 오픈", snap: 1, unmutes: ["ch/5"], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 4 },
     { name: "영상 상영", desc: "PC 오디오 오픈 / 스위처 PPT", snap: 1, unmutes: ["aux/1","aux/2"], switcher: 4 },
     { name: "전체 순차 끄기", desc: "All Mute / 순차전원 OFF", snap: 1, unmutes: [], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 8, power: 0 }
 ];
@@ -34,9 +34,9 @@ let currentSelectedSlot = null;
 let deckPages = [
     [
         { title: "전체 켜기", icon: "⚡", macro_idx: 0 },
-        { title: "설교/발언", icon: "🎙️", macro_idx: 1 },
-        { title: "찬양/밴드", icon: "🎸", macro_idx: 2 },
-        { title: "성찬/기도", icon: "🕯️", macro_idx: 3 },
+        { title: "발표/발언", icon: "🎙️", macro_idx: 1 },
+        { title: "공연/밴드", icon: "🎸", macro_idx: 2 },
+        { title: "휴식/BGM", icon: "🎵", macro_idx: 3 },
         { title: "영상 상영", icon: "🎬", macro_idx: 4 }
     ]
 ];
@@ -684,10 +684,10 @@ function renderPTZCamTabs() {
 
     if (!currentServerConfig.PTZ_CAMERAS || Object.keys(currentServerConfig.PTZ_CAMERAS).length === 0) {
         currentServerConfig.PTZ_CAMERAS = {
-            "1": { name: "CAM 1", ip: "192.168.219.131", port: 52381 },
-            "2": { name: "CAM 2", ip: "192.168.219.132", port: 52381 },
-            "3": { name: "CAM 3", ip: "192.168.219.133", port: 52381 },
-            "4": { name: "CAM 4", ip: "192.168.219.134", port: 52381 }
+            "1": { name: "CAM 1", ip: "", port: 52381 },
+            "2": { name: "CAM 2", ip: "", port: 52381 },
+            "3": { name: "CAM 3", ip: "", port: 52381 },
+            "4": { name: "CAM 4", ip: "", port: 52381 }
         };
     }
 
@@ -764,7 +764,7 @@ function addNewPTZCam() {
 
     currentServerConfig.PTZ_CAMERAS[String(nextNum)] = {
         name: `CAM ${nextNum}`,
-        ip: `192.168.219.${130 + nextNum}`,
+        ip: "",
         port: 52381
     };
 
@@ -828,6 +828,8 @@ function renderPTZPresets() {
 // =====================================================================
 // 8. 비디오 스위처 카탈로그, 동적 채널 렌더링 및 하드웨어 설정
 // =====================================================================
+const SWITCHER_STATUS_LABELS = { verified: "✓ 실기 검증", protocol: "프로토콜 시험", planned: "준비 중" };
+
 function renderSwitcherCatalogSelect(catalog, selectedModel) {
     const sel = document.getElementById("cfg-switcher-model");
     if (!sel) return;
@@ -846,7 +848,13 @@ function renderSwitcherCatalogSelect(catalog, selectedModel) {
         items.forEach(it => {
             const opt = document.createElement("option");
             opt.value = it.key;
-            opt.textContent = `${it.name} (${it.channels}채널)`;
+            const label = SWITCHER_STATUS_LABELS[it.status] || "";
+            opt.textContent = `${it.name} (${it.channels}채널)` + (label ? `  · ${label}` : "");
+            // 준비 중 기종은 고를 수 없다 (이미 저장된 값이면 그대로 보여 줌)
+            if (it.status === "planned") {
+                opt.className = "opt-unsupported";
+                if (it.key !== selectedModel) opt.disabled = true;
+            }
             if (it.key === selectedModel) opt.selected = true;
             optgroup.appendChild(opt);
         });
@@ -929,7 +937,9 @@ function onBrandChange() {
         opt.value = m.id;
         opt.dataset.port = m.port;
         const ok = m.ok !== false && supportedConsoles.includes(m.id);
-        opt.textContent = ok ? `${m.name}  ✓ 지원` : `${m.name}  (드라이버 준비 중)`;
+        const verified = verifiedConsoles.includes(m.id);
+        opt.textContent = !ok ? `${m.name}  (드라이버 준비 중)`
+            : verified ? `${m.name}  ✓ 실기 검증` : `${m.name}  · 프로토콜 시험`;
         if (!ok) opt.className = "opt-unsupported";
         modelSelect.appendChild(opt);
     });
@@ -1260,6 +1270,7 @@ function connectWS() {
             else if (data.type === "sys_config") {
                 currentServerConfig = data.config || {};
                 if (Array.isArray(currentServerConfig.SUPPORTED_CONSOLES)) supportedConsoles = currentServerConfig.SUPPORTED_CONSOLES;
+                if (Array.isArray(currentServerConfig.VERIFIED_CONSOLES)) verifiedConsoles = currentServerConfig.VERIFIED_CONSOLES;
                 applyConfigToSettingsForm(currentServerConfig);
                 renderPTZCamTabs();
 
@@ -1433,6 +1444,7 @@ function toggleLog() {
 // =====================================================================
 let consoleSnapshots = [];
 let supportedConsoles = ["WING", "X32", "XR18", "DM3"];
+let verifiedConsoles = ["WING"];
 let chipBankId = null;
 
 function fillMacroEditorSelects() {

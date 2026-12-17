@@ -58,6 +58,10 @@ CONSOLE_REGISTRY = {
 }
 
 
+# 실기(실제 콘솔)에서 동작을 확인한 기종. 나머지는 가짜 콘솔 시험으로 프로토콜만 확인한 상태
+VERIFIED_CONSOLES = {"WING"}
+
+
 def create_console_driver(console_type: str, ip: str, port: int = None, options: dict = None):
     """콘솔 모델 문자열로 드라이버 생성. 모르는 모델은 WING 으로 대체하지 않고 '미지원'으로 처리한다."""
     driver_cls = CONSOLE_REGISTRY.get(console_type)
@@ -67,4 +71,4 @@ def create_console_driver(console_type: str, ip: str, port: int = None, options:
     return driver_cls(ip, port, None, options or {})
 
 
-__all__ = ["create_console_driver", "CONSOLE_REGISTRY", "XR18Driver"]
+__all__ = ["create_console_driver", "CONSOLE_REGISTRY", "VERIFIED_CONSOLES", "XR18Driver"]

@@ -1,5 +1,8 @@
+import os
 import socket
 import time
+
+from atem_protocol import ATEM_PORT, AtemClient
 
 # 지원 기종 메타데이터 정의
 SUPPORTED_SWITCHERS = {
@@ -33,52 +36,77 @@ class BaseSwitcherDriver:
     def set_program(self, ch: int) -> bool: raise NotImplementedError
     def disconnect(self): pass
 
-# 1. Blackmagic ATEM 드라이버 (PyATEMMax)
-# video_switcher.py 내 AtemDriver 수정
-
+# 1. Blackmagic ATEM 드라이버
+#    기본은 자체 구현(atem_protocol.py). PyATEMMax(GPL)는 제품에 넣지 않고,
+#    비교 시험이 필요할 때만 AVL_ATEM_BACKEND=pyatemmax 로 직접 설치해 쓴다.
 class AtemDriver(BaseSwitcherDriver):
     def __init__(self):
-        self.switcher = None
+        self.backend = os.environ.get("AVL_ATEM_BACKEND", "builtin").strip().lower()
+        self.client = None      # 자체 구현
+        self.switcher = None    # PyATEMMax (선택)
         self.ip = None
 
     def connect(self, ip: str, port: int = None) -> bool:
         self.ip = ip
+        self.disconnect()
+        print(f"[ATEM] {ip} 접속 시도 중...", flush=True)
+        if self.backend == "pyatemmax":
+            return self._connect_pyatemmax(ip)
+        self.client = AtemClient(port or ATEM_PORT)
+        ok = self.client.connect(ip)
+        if not ok:
+            print(f"[ATEM] {ip} 핸드셰이크 대기 중 (백그라운드에서 계속 시도)", flush=True)
+        return ok
+
+    def _connect_pyatemmax(self, ip: str) -> bool:
         try:
             import PyATEMMax
-            if self.switcher:
-                try: self.switcher.disconnect()
-                except Exception: pass
-            
             self.switcher = PyATEMMax.ATEMMax()
-            print(f"[ATEM] {ip} 접속 시도 중...", flush=True)
             self.switcher.connect(ip)
-            
-            # ATEM 핸드셰이크 대기 (최대 3초간 폴링)
             for _ in range(30):
                 if self.switcher.connected:
-                    print(f"[ATEM] {ip} 핸드셰이크 성공! 연결 완료", flush=True)
                     return True
                 time.sleep(0.1)
-                
-            print(f"[ATEM] {ip} 핸드셰이크 타임아웃 (백그라운드 연결 대기)", flush=True)
             return bool(self.switcher.connected)
         except Exception as e:
             print(f"[ATEM Driver Error] {e}", flush=True)
             return False
 
     def is_connected(self) -> bool:
+        if self.client:
+            return self.client.connected
         return bool(self.switcher and self.switcher.connected)
 
     def set_program(self, ch: int) -> bool:
+        if self.client:
+            return self.client.set_program(int(ch))
         if self.switcher and self.switcher.connected:
             self.switcher.setProgramInputVideoSource(0, int(ch))
             return True
         return False
 
+    def get_inputs(self):
+        """(PGM, PVW) 입력 번호. 하드웨어 패널(PKC3500 등)에서 바꿔도 반영된다."""
+        if self.client:
+            return self.client.program_input, self.client.preview_input
+        sw = self.switcher
+        result = []
+        for attr in ("programInput", "previewInput"):
+            try:
+                src = getattr(sw, attr)[0].videoSource
+                result.append(int(getattr(src, "value", src)))
+            except Exception:
+                result.append(None)
+        return tuple(result)
+
     def disconnect(self):
+        if self.client:
+            self.client.disconnect()
+            self.client = None
         if self.switcher:
             try: self.switcher.disconnect()
             except Exception: pass
+            self.switcher = None
 
 # 2. AVMatrix 및 일반 ASCII 네트워크 드라이버
 class AsciiDriver(BaseSwitcherDriver):

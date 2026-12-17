@@ -372,19 +372,13 @@ async def reachability_loop():
 
 def _switcher_inputs():
     """ATEM 이면 실제 PGM/PVW 입력 번호를 읽어 온다 (PKC3500/하드웨어 패널에서 바꿔도 반영)"""
-    pgm = pvw = None
-    sw = getattr(active_switcher, "switcher", None)
-    if sw is not None and getattr(sw, "connected", False):
-        for attr, slot in (("programInput", "pgm"), ("previewInput", "pvw")):
-            try:
-                src = getattr(sw, attr)[0].videoSource
-                val = getattr(src, "value", src)
-                val = int(val)
-                if slot == "pgm": pgm = val
-                else: pvw = val
-            except Exception:
-                pass
-    return pgm, pvw
+    get = getattr(active_switcher, "get_inputs", None)
+    if get is None or not active_switcher.is_connected():
+        return None, None
+    try:
+        return get()
+    except Exception:
+        return None, None
 
 def build_status():
     sw_ok = bool(active_switcher and active_switcher.is_connected())

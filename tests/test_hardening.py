@@ -76,5 +76,23 @@ class TestNoDefaultIp(unittest.TestCase):
         self.assertIsNone(server.active_switcher)
 
 
+class TestHubConfigExample(unittest.TestCase):
+    def test_example_has_no_site_data(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "hub_config.example.json"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("192.168.", text)
+
+    def test_first_run_copies_example(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "hub_config.json")
+            with mock.patch.object(server, "MACRO_FILE", target):
+                data = server.load_hub_data()
+                self.assertTrue(os.path.exists(target))
+                self.assertIn("macros", data)
+
+
 if __name__ == "__main__":
     unittest.main()

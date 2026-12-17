@@ -122,7 +122,7 @@ if [ -d "$INSTALL_DIR/.git" ]; then
         SAVED_CFG="$BACKUP_DIR/hub_config.$(date +%Y%m%d-%H%M%S).json"
         as_user cp hub_config.json "$SAVED_CFG"
         echo "[*] 현재 설정 백업: $SAVED_CFG"
-        # hub_config.json 은 저장소에도 있어서, 현장 수정본이 pull 을 막지 않도록 잠시 되돌림
+        # 예전 버전은 hub_config.json 이 저장소에 있었으므로, pull 을 막지 않도록 잠시 되돌린 뒤 아래에서 백업본으로 복원
         as_user git checkout -- hub_config.json 2>/dev/null || true
     fi
     as_user git fetch origin "$BRANCH"

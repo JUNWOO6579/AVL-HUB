@@ -5,6 +5,7 @@ import http.server
 import socketserver
 import threading
 import os
+import shutil
 import websockets
 import datetime
 import hmac
@@ -56,6 +57,8 @@ import audit
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
+# 저장소에는 예시만 두고, 현장 설정(hub_config.json)은 git 에 올리지 않는다 (.gitignore)
+EXAMPLE_FILE = os.path.join(BASE_DIR, "hub_config.example.json")
 
 DEFAULT_DATA = {
     "switcher": {
@@ -86,7 +89,18 @@ DEFAULT_DATA = {
     ]
 }
 
+def _ensure_hub_config():
+    """처음 실행이면 예시 설정을 현장 설정 파일로 복사한다."""
+    if not os.path.exists(MACRO_FILE) and os.path.exists(EXAMPLE_FILE):
+        try:
+            shutil.copyfile(EXAMPLE_FILE, MACRO_FILE)
+            print(f"[*] 예시 설정으로 {MACRO_FILE} 생성", flush=True)
+        except OSError as e:
+            print(f"[CONFIG INIT ERR] {e}", flush=True)
+
+
 def load_hub_data():
+    _ensure_hub_config()
     if os.path.exists(MACRO_FILE):
         try:
             with open(MACRO_FILE, "r", encoding="utf-8") as f:

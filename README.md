@@ -100,7 +100,9 @@ curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh 
 | `--token TOKEN` | 웹소켓 접속 토큰(`AVL_HUB_TOKEN`) 설정. 터치 패널에는 자동으로 적용됨 |
 | `--llm-url URL` | 자연어 명령용 LLM 서버 (예: `http://192.168.219.50:11434`) |
 | `--llm-api ollama\|openai` | LLM 서버 종류 |
-| `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:8b`) |
+| `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:4b`) |
+| `--with-ollama` | 이 기기에 Ollama 설치, 본체 안(127.0.0.1)에서만 열림. 자세한 내용은 [docs/LLM.md](docs/LLM.md) |
+| `--llm-gguf FILE` | 인터넷 없이 GGUF 모델 파일 등록 (`--with-ollama`, `--llm-model` 과 함께) |
 | `--no-kiosk` | 터치 패널 자동 실행 없이 서버만 설치 |
 | `--dir DIR` | 설치 위치 (기본 `~/avl-hub`) |
 | `--branch NAME` | 받을 브랜치 (기본 `main`) |

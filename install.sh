@@ -12,7 +12,10 @@
 #     --token TOKEN      웹소켓 접속 토큰(AVL_HUB_TOKEN) 설정
 #     --llm-url URL      자연어 명령용 LLM 서버 주소(AVL_LLM_URL) 설정
 #     --llm-api NAME     ollama | openai (AVL_LLM_API)
-#     --llm-model NAME   LLM 모델 이름 (AVL_LLM_MODEL)
+#     --llm-model NAME   LLM 모델 이름 (AVL_LLM_MODEL, 기본 qwen3:4b)
+#     --with-ollama      이 기기에 Ollama 를 설치하고 본체 안(127.0.0.1)에서만 열리게 묶음
+#                        (--llm-url 을 안 주면 http://127.0.0.1:11434 로 자동 설정)
+#     --llm-gguf FILE    인터넷 없이 GGUF 모델 파일을 --llm-model 이름으로 등록 (--with-ollama 와 함께)
 #     --no-kiosk         터치 패널(키오스크) 자동 실행은 설치하지 않음
 #     --no-reboot-hint   끝날 때 재부팅 안내 생략
 #
@@ -27,6 +30,8 @@ TOKEN=""
 LLM_URL=""
 LLM_API=""
 LLM_MODEL=""
+WITH_OLLAMA=0
+LLM_GGUF=""
 INSTALL_KIOSK=1
 REBOOT_HINT=1
 ENV_FILE="/etc/avl-hub.env"
@@ -53,12 +58,25 @@ while [ $# -gt 0 ]; do
         --llm-url)    LLM_URL="$2"; shift 2 ;;
         --llm-api)    LLM_API="$2"; shift 2 ;;
         --llm-model)  LLM_MODEL="$2"; shift 2 ;;
+        --with-ollama) WITH_OLLAMA=1; shift ;;
+        --llm-gguf)   LLM_GGUF="$2"; shift 2 ;;
         --no-kiosk)   INSTALL_KIOSK=0; shift ;;
         --no-reboot-hint) REBOOT_HINT=0; shift ;;
-        -h|--help)    sed -n '2,21p' "$0" 2>/dev/null || true; exit 0 ;;
+        -h|--help)    sed -n '2,24p' "$0" 2>/dev/null || true; exit 0 ;;
         *) echo "[!] 알 수 없는 옵션: $1" >&2; exit 1 ;;
     esac
 done
+
+if [ -n "$LLM_GGUF" ]; then
+    [ "$WITH_OLLAMA" -eq 1 ] || { echo "[!] --llm-gguf 는 --with-ollama 와 함께 써야 합니다" >&2; exit 1; }
+    [ -n "$LLM_MODEL" ] || { echo "[!] --llm-gguf 에는 등록할 이름(--llm-model)이 필요합니다" >&2; exit 1; }
+    LLM_GGUF="$(readlink -f "$LLM_GGUF")"
+    [ -f "$LLM_GGUF" ] || { echo "[!] GGUF 파일이 없습니다: $LLM_GGUF" >&2; exit 1; }
+fi
+if [ "$WITH_OLLAMA" -eq 1 ]; then
+    [ -n "$LLM_URL" ] || LLM_URL="http://127.0.0.1:11434"
+    [ -n "$LLM_API" ] || LLM_API="ollama"
+fi
 
 if [ -n "$CONFIG_SRC" ]; then
     CONFIG_SRC="$(readlink -f "$CONFIG_SRC")"
@@ -145,7 +163,13 @@ AVL_HUB_TOKEN=
 # 자연어 명령용 LLM 서버 (비우면 내장 규칙 파서만 사용)
 AVL_LLM_URL=
 AVL_LLM_API=ollama
-AVL_LLM_MODEL=qwen3:8b
+AVL_LLM_MODEL=qwen3:4b
+# 생각 모드: 비우면 자동(qwen3 계열만 끔), false/true 로 직접 지정
+AVL_LLM_THINK=
+# 모델을 메모리에 올려 둘 시간(-1 = 계속)
+AVL_LLM_KEEP_ALIVE=-1
+# 자연어 명령 기록 폴더(비우면 ~/.avl-hub/logs)
+AVL_AUDIT_DIR=
 EOF
     $SUDO chmod 600 "$ENV_FILE"
 fi
@@ -164,11 +188,41 @@ set_env AVL_LLM_API "$LLM_API"
 set_env AVL_LLM_MODEL "$LLM_MODEL"
 
 # -----------------------------------------------------------------------------
+if [ "$WITH_OLLAMA" -eq 1 ]; then
+    step "4-1 본체 내장 AI (Ollama, 127.0.0.1 전용)"
+    if ! command -v ollama >/dev/null 2>&1; then
+        # 공식 설치 스크립트 (출고 전 공장에서 실행. 현장 폐쇄망에서는 미리 설치된 이미지를 사용)
+        curl -fsSL https://ollama.com/install.sh | $SUDO sh
+    fi
+    # 외부에서 11434 포트로 접속하지 못하도록 본체 안에서만 연다
+    $SUDO mkdir -p /etc/systemd/system/ollama.service.d
+    $SUDO tee /etc/systemd/system/ollama.service.d/avl-local.conf >/dev/null <<'OLLAMA_EOF'
+[Service]
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+OLLAMA_EOF
+    $SUDO systemctl daemon-reload
+    $SUDO systemctl enable ollama.service
+    $SUDO systemctl restart ollama.service
+    for _ in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
+    MODEL_NAME="${LLM_MODEL:-qwen3:4b}"
+    if [ -n "$LLM_GGUF" ]; then
+        # 인터넷 없이 파일로 등록 (예: 직접 변환한 국산 모델)
+        MF="$(mktemp)"
+        echo "FROM $LLM_GGUF" > "$MF"
+        ollama create "$MODEL_NAME" -f "$MF"
+        rm -f "$MF"
+    elif ! ollama list 2>/dev/null | awk 'NR>1{print $1}' | grep -qx "$MODEL_NAME"; then
+        ollama pull "$MODEL_NAME" || echo "[!] 모델을 받지 못했습니다. 인터넷 연결을 확인하거나 --llm-gguf 로 파일을 등록하세요."
+    fi
+    echo "[*] Ollama $(ollama --version 2>/dev/null | awk '{print $NF}') / 모델 $MODEL_NAME / 127.0.0.1:11434 전용"
+fi
+
+# -----------------------------------------------------------------------------
 step "5/6 허브 서버 서비스 (avl-hub.service)"
 $SUDO tee /etc/systemd/system/avl-hub.service >/dev/null <<EOF
 [Unit]
 Description=AVL Hub server
-After=network-online.target
+After=network-online.target ollama.service
 Wants=network-online.target
 
 [Service]

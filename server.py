@@ -51,6 +51,7 @@ from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 import nlu
 import discovery
+import audit
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
@@ -139,7 +140,10 @@ CONFIG = {
     #     llama.cpp llama-server: AVL_LLM_URL=http://192.168.219.50:8081 AVL_LLM_API=openai
     "LLM_URL": os.environ.get("AVL_LLM_URL", ""),
     "LLM_API": os.environ.get("AVL_LLM_API", "ollama"),
-    "LLM_MODEL": os.environ.get("AVL_LLM_MODEL", "qwen3:8b"),
+    # TX-C(N100 8GB) 기준 3~4B 모델 권장. 공공기관 납품은 출처가 분명한 모델(docs/LLM.md)
+    "LLM_MODEL": os.environ.get("AVL_LLM_MODEL", "qwen3:4b"),
+    "LLM_THINK": os.environ.get("AVL_LLM_THINK", ""),
+    "LLM_KEEP_ALIVE": os.environ.get("AVL_LLM_KEEP_ALIVE", "-1"),
     "LLM_TIMEOUT": 30
 }
 
@@ -446,6 +450,10 @@ async def _run_nl_plan(entry: dict) -> list:
     return done
 
 
+def _ws_ip(websocket):
+    return _client_ip(websocket) if websocket is not None else None
+
+
 def _client_ip(websocket) -> str:
     try:
         return str(websocket.remote_address[0])
@@ -648,6 +656,9 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
             plan_id = uuid.uuid4().hex[:12]
             PENDING_PLANS[plan_id] = {"created": time.time(), "text": plan["text"], "steps": plan["steps"]}
         print(f"[NL] '{plan['text']}' -> {[s['label'] for s in plan['steps']]} ({plan['source']})", flush=True)
+        audit.record("preview", source=source, client=_ws_ip(websocket), plan_id=plan_id, text=plan["text"],
+                     parser=plan["source"], steps=[s["label"] for s in plan["steps"]],
+                     errors=plan["errors"], clarify=plan["clarify"])
         return {
             "type": "nl_plan",
             "plan_id": plan_id,
@@ -663,9 +674,12 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         plan_id = str(data.get("plan_id", ""))
         entry = PENDING_PLANS.pop(plan_id, None)
         if not entry:
+            audit.record("expired", source=source, client=_ws_ip(websocket), plan_id=plan_id)
             return {"type": "nl_result", "ok": False, "plan_id": plan_id,
                     "error": "계획이 만료되었거나 없어요. 다시 미리보기 해주세요."}
         done = await _run_nl_plan(entry)
+        audit.record("execute", source=source, client=_ws_ip(websocket), plan_id=plan_id,
+                     text=entry["text"], executed=done)
         await broadcast({"type": "system", "log": f"✔ 자연어 명령 실행: {entry['text']}"})
         return {"type": "nl_result", "ok": True, "plan_id": plan_id, "executed": done}
 
@@ -734,7 +748,7 @@ def run_http_server():
 
 # LLM_* 는 환경변수(AVL_LLM_*)가 기준이라 파일에 저장하지 않는다
 PERSIST_SKIP = {"HTTP_PORT", "WS_PORT", "SWITCHER_CONNECTED", "SUPPORTED_CONSOLES",
-                "LLM_URL", "LLM_API", "LLM_MODEL", "LLM_TIMEOUT"}
+                "LLM_URL", "LLM_API", "LLM_MODEL", "LLM_THINK", "LLM_KEEP_ALIVE", "LLM_TIMEOUT"}
 
 def persist_config():
     """하드웨어 설정 탭에서 바꾼 값(IP/포트/PTZ 카메라 등)을 hub_config.json 에 저장 → 재부팅 후에도 유지"""
@@ -768,6 +782,8 @@ async def main():
     asyncio.create_task(scheduler_loop())
     asyncio.create_task(status_loop())
     asyncio.create_task(reachability_loop())
+    if CONFIG.get("LLM_URL"):
+        asyncio.create_task(asyncio.to_thread(nlu.warm_up, CONFIG))
 
     async with websockets.serve(ws_handler, "0.0.0.0", CONFIG["WS_PORT"]):
         print(f"=== Unified Master Controller Ready: http://localhost:{CONFIG['HTTP_PORT']}/index.html ===", flush=True)

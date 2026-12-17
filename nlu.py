@@ -227,6 +227,69 @@ def _system_prompt(catalog):
     )
 
 
+DEFAULT_MODEL = "qwen3:4b"
+
+
+def _think_value(model, config):
+    """
+    Ollama 의 think 옵션. 생각(추론) 모드가 있는 모델은 끄지 않으면 답이 길어져 N100 에서 느리다.
+    생각 모드가 없는 모델에 think 를 보내면 Ollama 가 오류를 내므로, 아래 경우에만 보낸다.
+      - AVL_LLM_THINK=false/true 로 직접 지정한 경우 그 값
+      - 지정이 없으면 이름이 qwen3 / deepseek-r1 로 시작하는 모델만 false
+    """
+    v = str(config.get("LLM_THINK", "")).strip().lower()
+    if v in ("false", "0", "no", "off"):
+        return False
+    if v in ("true", "1", "yes", "on"):
+        return True
+    name = str(model).lower().split("/")[-1]
+    if name.startswith(("qwen3", "deepseek-r1")):
+        return False
+    return None
+
+
+def _keep_alive(config):
+    """모델을 메모리에 계속 올려 둘 시간. 기본 -1(계속). 숫자면 초, 문자열이면 Ollama 형식(예: 30m)."""
+    v = config.get("LLM_KEEP_ALIVE", -1)
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _ollama_payload(model, messages, config, max_tokens=256):
+    payload = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "format": INTENT_SCHEMA,
+        "keep_alive": _keep_alive(config),
+        "options": {"temperature": 0, "num_predict": max_tokens},
+    }
+    think = _think_value(model, config)
+    if think is not None:
+        payload["think"] = think
+    return payload
+
+
+def warm_up(config):
+    """
+    부팅 직후 모델을 메모리에 미리 올려 첫 명령의 지연을 없앤다(Ollama 전용, 실패해도 무시).
+    Ollama 는 prompt 없이 /api/generate 를 부르면 모델만 올린다.
+    """
+    base = str(config.get("LLM_URL", "")).rstrip("/")
+    if not base or str(config.get("LLM_API", "ollama")).lower() != "ollama":
+        return False
+    try:
+        _http_post_json(f"{base}/api/generate",
+                        {"model": config.get("LLM_MODEL", DEFAULT_MODEL), "keep_alive": _keep_alive(config)},
+                        float(config.get("LLM_WARMUP_TIMEOUT", 120)))
+        return True
+    except Exception as e:
+        print(f"[NL] LLM 예열 실패(무시): {e}", flush=True)
+        return False
+
+
 def _http_post_json(url, payload, timeout):
     req = urllib.request.Request(
         url,
@@ -241,9 +304,10 @@ def _http_post_json(url, payload, timeout):
 def llm_parse(text, catalog, config):
     """LLM 에 질의해 (intents, clarify) 반환. 블로킹 함수이므로 to_thread 로 호출할 것."""
     base = str(config.get("LLM_URL", "")).rstrip("/")
-    model = config.get("LLM_MODEL", "qwen3:8b")
+    model = config.get("LLM_MODEL", DEFAULT_MODEL)
     api = str(config.get("LLM_API", "ollama")).lower()
     timeout = float(config.get("LLM_TIMEOUT", 30))
+    max_tokens = int(config.get("LLM_MAX_TOKENS", 256))
     messages = [
         {"role": "system", "content": _system_prompt(catalog)},
         {"role": "user", "content": text},
@@ -255,6 +319,7 @@ def llm_parse(text, catalog, config):
             "model": model,
             "messages": messages,
             "temperature": 0,
+            "max_tokens": max_tokens,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": "avl_intent", "schema": INTENT_SCHEMA},
@@ -263,13 +328,7 @@ def llm_parse(text, catalog, config):
         content = res["choices"][0]["message"]["content"]
     else:
         # Ollama 네이티브 API (format 에 JSON 스키마 지정)
-        res = _http_post_json(f"{base}/api/chat", {
-            "model": model,
-            "messages": messages,
-            "stream": False,
-            "format": INTENT_SCHEMA,
-            "options": {"temperature": 0},
-        }, timeout)
+        res = _http_post_json(f"{base}/api/chat", _ollama_payload(model, messages, config, max_tokens), timeout)
         content = res["message"]["content"]
 
     data = json.loads(content)
@@ -365,7 +424,8 @@ def make_plan(text, catalog, config):
     자연어 → 실행 계획. 장비에는 아무것도 보내지 않는다.
     반환: {"text", "source", "steps", "errors", "clarify"}
     """
-    text = (text or "").strip()[:300]
+    # 제어 문자 제거 + 길이 제한(300자): 비정상 입력이 LLM 에 그대로 들어가지 않도록
+    text = "".join(ch for ch in (text or "") if ch.isprintable() or ch == " ").strip()[:300]
     plan = {"text": text, "source": "rule", "steps": [], "errors": [], "clarify": ""}
     if not text:
         plan["errors"].append("명령이 비어 있음")

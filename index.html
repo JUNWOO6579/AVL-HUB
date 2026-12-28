@@ -172,7 +172,7 @@
         <div id="view-ptz" class="view-section">
             <div class="view-header">
                 <div class="view-title">CAM CTL MENU</div>
-                <div id="ptz-port-display" style="font-size: 12px; color: var(--accent-orange);">모드: VISCA over IP (UDP 52381)</div>
+                <div id="ptz-port-display" style="font-size: 12px; color: var(--accent-orange);">모드: VISCA over IP</div>
             </div>
 
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
@@ -191,12 +191,16 @@
                     <button class="fluent-btn" onclick="openDiscovery('ptz')" title="네트워크에서 카메라 찾기" style="padding: 4px 10px; font-size: 12px;">🔍 찾기</button>
                     <input type="number" id="ptz-target-port" placeholder="포트" style="width: 70px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
                     <select id="ptz-target-proto" title="VISCA 전송 방식" style="padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
-                        <option value="raw">VISCA raw (PTZOptics 등)</option>
+                        <option value="raw">VISCA raw (AVMatrix, PTZOptics 등)</option>
                         <option value="sony">VISCA over IP (Sony 헤더)</option>
                     </select>
                 </div>
-                <button class="fluent-btn primary" onclick="savePTZCamConfig()">카메라 설정 저장</button>
+                <div style="display: flex; gap: 6px; flex-shrink: 0;">
+                    <button class="fluent-btn" id="ptz-check-btn" onclick="checkPTZCam()" title="카메라를 움직이지 않고 맞는 포트와 전송 방식을 찾습니다">연결 확인</button>
+                    <button class="fluent-btn primary" onclick="savePTZCamConfig()">카메라 설정 저장</button>
+                </div>
             </div>
+            <div id="ptz-check-result" role="status" style="display: none; font-size: 13px; line-height: 1.5; margin: -4px 0 14px; padding: 0 14px;"></div>
 
             <div class="ptz-layout">
                 <div class="ptz-control">

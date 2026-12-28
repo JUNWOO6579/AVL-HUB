@@ -51,6 +51,7 @@ from ptz import PTZController
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 import nlu
 import discovery
+import ptz_check
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
@@ -638,6 +639,12 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         res = await asyncio.to_thread(discovery.scan)
         print(f"[DISCOVERY] {len(res.get('devices', []))}대 발견 ({res.get('seconds')}초)", flush=True)
         return {"type": "discovery_result", **res}
+
+    elif c_type == "ptz_check":
+        # 읽기 전용 VISCA 질의로 맞는 포트/전송 방식을 찾는다 (카메라는 움직이지 않음, 설정도 저장하지 않음)
+        res = await asyncio.to_thread(ptz_check.check_camera, data.get("ip"), data.get("port"), data.get("proto"), _ping)
+        print(f"[PTZ CHECK] {res['ip']} -> {res['message']}", flush=True)
+        return {"type": "ptz_check_result", "cam": data.get("cam"), **res}
 
     elif c_type == "nl_preview":
         # 자연어 해석만 하고 장비에는 아무것도 보내지 않음

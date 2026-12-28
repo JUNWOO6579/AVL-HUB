@@ -715,6 +715,7 @@ function renderPTZCamTabs() {
 
 function selectPTZCam(camNum) {
     activePTZCam = parseInt(camNum);
+    _showPTZCheck("");
     renderPTZCamTabs();
     renderPTZPresets();
 }
@@ -755,6 +756,59 @@ function savePTZCamConfig() {
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "apply_config", config: { PTZ_CAMERAS: currentServerConfig.PTZ_CAMERAS } }));
     }
+}
+
+// 연결 확인: 읽기 전용 질의로 맞는 포트/전송 방식을 찾아 입력 칸에 채운다 (저장은 사용자가 누름)
+let ptzCheckTimer = null;
+
+function _showPTZCheck(text, color) {
+    const el = document.getElementById("ptz-check-result");
+    if (!el) return;
+    el.style.display = text ? "block" : "none";
+    el.style.color = color || "var(--text-muted)";
+    el.textContent = text;
+}
+
+function _endPTZCheck() {
+    clearTimeout(ptzCheckTimer);
+    const btn = document.getElementById("ptz-check-btn");
+    if (btn) btn.disabled = false;
+}
+
+function checkPTZCam() {
+    const ip = document.getElementById("ptz-target-ip").value.trim();
+    if (!ip) return _showPTZCheck("카메라 IP 를 먼저 입력해 주세요.", "var(--accent-orange)");
+    if (!ws || ws.readyState !== WebSocket.OPEN) return _showPTZCheck("허브 서버에 연결되어 있지 않아요.", "var(--accent-red)");
+    document.getElementById("ptz-check-btn").disabled = true;
+    _showPTZCheck(`${ip} 확인 중...`);
+    ws.send(JSON.stringify({
+        type: "ptz_check", cam: activePTZCam, ip,
+        port: document.getElementById("ptz-target-port").value,
+        proto: document.getElementById("ptz-target-proto").value
+    }));
+    clearTimeout(ptzCheckTimer);
+    ptzCheckTimer = setTimeout(() => {
+        _endPTZCheck();
+        _showPTZCheck("허브 서버가 답하지 않아요. 다시 시도해 주세요.", "var(--accent-red)");
+    }, 10000);
+}
+
+function renderPTZCheckResult(data) {
+    _endPTZCheck();
+    // 확인하는 사이 다른 카메라로 바꿨거나 IP 를 고쳤으면 엉뚱한 칸에 채우지 않는다
+    if (data.cam !== activePTZCam || data.ip !== document.getElementById("ptz-target-ip").value.trim()) {
+        return _showPTZCheck("확인하는 동안 카메라나 IP 칸이 바뀌었어요. 다시 눌러 주세요.", "var(--accent-orange)");
+    }
+    if (!data.ok) return _showPTZCheck(data.message, "var(--accent-orange)");
+
+    const portInput = document.getElementById("ptz-target-port");
+    const protoSel = document.getElementById("ptz-target-proto");
+    portInput.value = data.port;
+    protoSel.value = data.proto;
+    const saved = (currentServerConfig.PTZ_CAMERAS || {})[String(activePTZCam)] || {};
+    const same = saved.ip === data.ip && Number(saved.port) === data.port && (saved.proto || "raw") === data.proto;
+    if (!same) { _flashInput(portInput); _flashInput(protoSel); }
+    _showPTZCheck(`✔ ${data.message}${same ? "" : " '카메라 설정 저장'을 눌러 주세요."}`, "var(--accent-green)");
 }
 
 function addNewPTZCam() {
@@ -1313,6 +1367,9 @@ function connectWS() {
             }
             else if (data.type === "discovery_result") {
                 renderDiscoveryResult(data);
+            }
+            else if (data.type === "ptz_check_result") {
+                renderPTZCheckResult(data);
             }
             else if (data.type === "sync_complete") {
                 closeModal("sync-loading");

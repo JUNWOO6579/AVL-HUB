@@ -83,11 +83,11 @@ class PTZController:
             print(f"[PTZ IP ERR] {e}")
 
     def send_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+        p_hex = max(0, min(255, int(preset_num)))
         self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x02, p_hex, 0xFF]), cam_table, f"-> Preset {preset_num}")
 
     def store_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+        p_hex = max(0, min(255, int(preset_num)))
         self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x01, p_hex, 0xFF]), cam_table, f"Preset {preset_num} 저장")
 
     _DIRS = {

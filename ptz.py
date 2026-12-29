@@ -82,12 +82,18 @@ class PTZController:
         except Exception as e:
             print(f"[PTZ IP ERR] {e}")
 
+    @staticmethod
+    def _preset_byte(preset_num) -> int:
+        """화면 번호를 그대로 카메라 메모리 번호로 쓴다 (AVMatrix 조이스틱 컨트롤러와 같은 번호).
+        0번은 전원을 켤 때 자동으로 가는 위치인 기종이 있고, 0xFF 는 VISCA 끝 표시라 254 까지만 쓴다"""
+        return max(0, min(254, int(preset_num)))
+
     def send_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+        p_hex = self._preset_byte(preset_num)
         self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x02, p_hex, 0xFF]), cam_table, f"-> Preset {preset_num}")
 
     def store_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+        p_hex = self._preset_byte(preset_num)
         self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x01, p_hex, 0xFF]), cam_table, f"Preset {preset_num} 저장")
 
     _DIRS = {

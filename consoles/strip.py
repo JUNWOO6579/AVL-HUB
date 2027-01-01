@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 # key: (라벨, 그룹, 단위, 최소, 최대, 스케일, 종류)
 _BASE = {
     "name": ("이름", "info", "", None, None, "", "text"),
-    "color": ("색상", "info", "", 0, 15, "lin", "int"),
+    "color": ("색상", "info", "", None, None, "", "color"),
     "gain": ("게인", "input", "dB", -12, 60, "lin", "num"),
     "trim": ("트림", "input", "dB", -18, 18, "lin", "num"),
     "phantom": ("+48V", "input", "", None, None, "", "bool"),
@@ -116,6 +116,19 @@ class Enum(Codec):
     def from_wire(self, v):
         i = int(v)
         return self.values[i] if 0 <= i < len(self.values) else None
+
+
+class Color(Codec):
+    """콘솔의 색 번호 -> UI 색 이름 (mixer.js COLORS). 목록에 없거나 빈 이름이면 색 미지정."""
+    def __init__(self, names, first=0):
+        self.names, self.first = list(names), first
+
+    def to_wire(self, v):
+        return self.names.index(v) + self.first
+
+    def from_wire(self, v):
+        i = int(v) - self.first
+        return self.names[i] if 0 <= i < len(self.names) else ""
 
 
 class Bool(Codec):

@@ -102,7 +102,7 @@
         <div class="nav-menu">
             <div class="nav-item active" data-view="overview" onclick="switchView('overview')">AVL 프리셋</div>
             <div class="nav-item" data-view="audio" onclick="switchView('audio')">음향 콘솔 메뉴</div>
-            <div class="nav-item" onclick="location.href='mixer.html'" title="채널 상세 화면 (게인/EQ/다이내믹스/센드)">믹서 채널 상세 ↗</div>
+            <div class="nav-item" onclick="location.href='mixer.html'" title="믹서 콘솔을 전체 화면으로 열기 (채널 상세 포함)">믹서 전체 화면 ↗</div>
             <div class="nav-item" data-view="ptz" onclick="switchView('ptz')">카메라 메뉴</div>
             <div class="nav-item" data-view="switcher" onclick="switchView('switcher')">비디오 스위처 메뉴</div>
             <div class="nav-item" data-view="lighting" onclick="switchView('lighting')">조명 메뉴</div>
@@ -157,15 +157,8 @@
                 </div>
             </div>
             
-            <div class="bank-tabs">
-                <button class="bank-btn active" onclick="switchBank('1-12', this)">CH 1-12</button>
-                <button class="bank-btn" onclick="switchBank('13-24', this)">CH 13-24</button>
-                <button class="bank-btn" onclick="switchBank('25-36', this)">CH 25-36</button>
-                <button class="bank-btn" onclick="switchBank('37-40', this)">CH 37-40 & AUX</button>
-                <button class="bank-btn" onclick="switchBank('dca', this)">DCA & 메인 L/R</button>
-            </div>
-            
-            <div class="fader-rack" id="fader-rack"></div>
+            <!-- 콘솔 화면(mixer.html)을 그대로 넣는다. 탭을 열 때만 불러온다 (app.js switchView) -->
+            <div id="mixer-frame" class="mixer-frame"></div>
         </div>
 
         <!-- 3. PTZ 카메라 -->

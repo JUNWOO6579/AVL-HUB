@@ -103,6 +103,39 @@ class TestStripUDP(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meters[0]["values"]["ch/3"], -90.0)
 
 
+    async def test_x32_color_and_dca(self):
+        replies = {
+            "/ch/01/config/color": osc.encode("/ch/01/config/color", [9]),  # RDi: 반전 빨강
+            "/ch/02/config/color": osc.encode("/ch/02/config/color", [0]),  # OFF
+            "/dca/3/fader": osc.encode("/dca/3/fader", [0.5]),
+            "/dca/3/on": osc.encode("/dca/3/on", [0]),
+            "/dca/3/config/name": osc.encode("/dca/3/config/name", ["Drums"]),
+        }
+        fake, port = await self._udp(replies)
+        d = create_console_driver("X32", "127.0.0.1", port)
+        out = Collector(); d.bind_broadcast(out)
+        await d.start()
+        d.request_names(["ch/1", "ch/2", "dca/3"])
+        await asyncio.sleep(0.3)
+        d.stop()
+        params = {(m["target"], m["key"]): m["value"] for m in out if m.get("type") == "mixer_param"}
+        self.assertEqual(params[("ch/1", "color")], "red")
+        self.assertEqual(params[("ch/2", "color")], "")
+        self.assertEqual(params[("dca/3", "name")], "Drums")
+        self.assertIn({"type": "fader", "target": "dca/3", "value": 0.5}, out)
+        self.assertIn({"type": "mute", "target": "dca/3", "value": 1}, out)
+
+    async def test_wing_color(self):
+        fake, port = await self._udp({"/ch/1/col": osc.encode("/ch/1/col", ["9", 0.7, 9])})
+        d = create_console_driver("WING", "127.0.0.1", port)
+        out = Collector(); d.bind_broadcast(out)
+        await d.start()
+        d.request_names(["ch/1"])
+        await asyncio.sleep(0.3)
+        d.stop()
+        self.assertIn({"type": "mixer_param", "target": "ch/1", "key": "color", "value": "red"}, out)
+
+
 class TestStripRCP(unittest.IsolatedAsyncioTestCase):
     async def test_yamaha_strip(self):
         srv, port, rx = await fake_tcp(

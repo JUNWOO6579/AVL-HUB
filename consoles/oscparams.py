@@ -74,9 +74,9 @@ class OSCParamMixin:
                 self.send(osc.encode(a[0]))
 
     def request_names(self, targets: List[str]):
-        # 레일 표시용: 이름 + 페이더 + 뮤트
+        # 스트립 표시용: 이름 + 색 + 페이더 + 뮤트
         for t in targets:
-            for key in ("name", "fader", "mute"):
+            for key in ("name", "color", "fader", "mute"):
                 a = self.param_address(t, key)
                 if a:
                     self.send(osc.encode(a[0]))

@@ -3,15 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>AVL HUB · 채널 상세</title>
+    <title>AVL HUB · 믹서</title>
     <link rel="icon" type="image/png" href="logo.png">
     <link rel="stylesheet" href="mixer.css">
 </head>
 <body>
     <header class="mx-top">
         <a class="mx-back" href="index.html" title="메인 화면">‹ 허브</a>
-        <div class="mx-title">채널 상세</div>
-        <div class="mx-banks" id="mx-banks"></div>
+        <div class="mx-views" id="mx-views">
+            <button data-view="console">콘솔</button>
+            <button data-view="detail">채널 상세</button>
+        </div>
+        <div class="mx-mode" id="mx-mode"></div>
         <div class="mx-status">
             <span id="mx-model">콘솔 -</span>
             <span id="mx-conn" class="dot off"></span>
@@ -21,6 +24,13 @@
 
     <!-- 채널 레일: 현재 뱅크의 미니 스트립. 탭하면 아래 상세 패널이 그 채널로 바뀐다 -->
     <nav class="mx-rail" id="mx-rail"></nav>
+
+    <!-- 콘솔: 버스 선택 줄 + 채널 스트립 + 고정 메인 페이더 -->
+    <nav class="mx-buses" id="mx-buses"></nav>
+    <main class="mx-console" id="mx-console">
+        <div class="mx-rack" id="mx-rack"></div>
+        <div class="mx-master" id="mx-master"></div>
+    </main>
 
     <main class="mx-detail" id="mx-detail">
         <section class="mx-head">
@@ -76,6 +86,8 @@
             <button class="mute-btn" id="mx-mute">MUTE</button>
         </aside>
     </main>
+
+    <nav class="mx-banks" id="mx-banks"></nav>
 
     <script src="mixer.js"></script>
 </body>

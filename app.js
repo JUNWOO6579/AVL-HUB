@@ -1,6 +1,5 @@
 let ws;
 let currentConsoleBanks = [];
-let currentBank = null;
 let activePTZCam = 1;
 let activePTZPresetMap = {};
 let currentServerConfig = {};
@@ -245,7 +244,9 @@ function switchView(viewName) {
 
     if (viewName === 'overview') renderMacros();
     if (viewName === 'scheduler') renderSchedules();
-    if (viewName === 'audio') { renderBankTabs(); renderFaders(); }
+    // 믹서 탭을 볼 때만 콘솔을 띄운다 (안 볼 때 미터 스트림과 연결을 남기지 않게)
+    const mixerFrame = document.getElementById("mixer-frame");
+    if (mixerFrame) mixerFrame.innerHTML = viewName === 'audio' ? '<iframe src="mixer.html?embed=1" title="믹서 콘솔"></iframe>' : "";
     if (viewName === 'ptz') { renderPTZCamTabs(); renderPTZPresets(); }
     if (viewName === 'switcher') renderSwitcherChannels();
     if (viewName === 'lighting') renderLightingCues();
@@ -530,77 +531,8 @@ document.addEventListener("click", (e) => {
 });
 
 // =====================================================================
-// 5. 동적 콘솔 뱅크 및 페이더 렌더러
+// 5. 콘솔 상태 및 스냅샷 (채널 스트립은 mixer.html)
 // =====================================================================
-function renderBankTabs() {
-    const tabContainer = document.querySelector("#view-audio .bank-tabs");
-    if (!tabContainer) return;
-    tabContainer.innerHTML = "";
-
-    if (!currentConsoleBanks || currentConsoleBanks.length === 0) return;
-
-    const validIds = currentConsoleBanks.map(b => b.id);
-    if (!validIds.includes(currentBank)) {
-        currentBank = currentConsoleBanks[0].id;
-    }
-
-    currentConsoleBanks.forEach(b => {
-        const btn = document.createElement("button");
-        btn.className = `bank-btn ${b.id === currentBank ? "active" : ""}`;
-        btn.textContent = b.name;
-        btn.onclick = () => {
-            currentBank = b.id;
-            renderBankTabs();
-            renderFaders();
-        };
-        tabContainer.appendChild(btn);
-    });
-}
-
-function renderFaders() {
-    const rack = document.getElementById("fader-rack");
-    if (!rack) return;
-    rack.innerHTML = "";
-
-    if (!currentConsoleBanks || currentConsoleBanks.length === 0) return;
-
-    const activeBank = currentConsoleBanks.find(b => b.id === currentBank) || currentConsoleBanks[0];
-    const channels = activeBank.channels || [];
-
-    rack.style.gridTemplateColumns = `repeat(${Math.max(8, channels.length)}, minmax(75px, 1fr))`;
-
-    channels.forEach(item => {
-        const strip = document.createElement("div");
-        strip.className = "strip";
-        strip.innerHTML = `
-            <div class="strip-name">${item.name}</div>
-            <button class="btn-mute" data-mute-target="${item.id}" onclick="toggleMuteVal('${item.id}', this)">MUTE</button>
-            <div class="fader-box">
-                <input type="range" class="slider" data-target="${item.id}" min="0.0" max="1.0" step="0.005" value="0.75"
-                       oninput="setFaderVal('${item.id}', this.value)">
-            </div>
-        `;
-        rack.appendChild(strip);
-    });
-}
-
-// 콘솔 피드백 상태 (target -> 값). 뱅크를 바꿔도 마지막 값을 다시 그린다.
-const mixerState = {};
-
-function applyMixerState(onlyType, onlyTarget) {
-    Object.entries(mixerState).forEach(([key, value]) => {
-        const [type, target] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-        if (onlyTarget && (type !== onlyType || target !== onlyTarget)) return;
-        if (type === "fader") {
-            const el = document.querySelector(`.slider[data-target="${target}"]`);
-            if (el && document.activeElement !== el) el.value = value;  // 사용자가 잡고 있는 페이더는 건드리지 않음
-        } else {
-            const btn = document.querySelector(`.btn-mute[data-mute-target="${target}"]`);
-            if (btn) btn.classList.toggle("active", Number(value) === 1);
-        }
-    });
-}
-
 function updateConsoleStatus(connected, model) {
     const el = document.getElementById("console-status");
     if (!el) return;
@@ -619,19 +551,6 @@ function loadSnapshot() {
 function navRecall(dir) {
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "recall", action: dir }));
-    }
-}
-
-function setFaderVal(target, val) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "fader", target: target, value: parseFloat(val) }));
-    }
-}
-
-function toggleMuteVal(target, btn) {
-    const isMuted = btn.classList.toggle("active");
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "mute", target: target, value: isMuted ? 1 : 0 }));
     }
 }
 
@@ -1432,21 +1351,9 @@ function connectWS() {
                     renderSnapshotSelect(data.current_idx);
                 }
                 if (data.banks && data.banks.length > 0) {
-                    const bankIds = data.banks.map(b => b.id).join(",");
-                    const prevIds = (currentConsoleBanks || []).map(b => b.id).join(",");
                     currentConsoleBanks = data.banks;
-                    // 같은 콘솔의 재전송이면 보고 있던 뱅크 유지
-                    if (bankIds !== prevIds || !data.banks.find(b => b.id === currentBank)) currentBank = data.banks[0].id;
-                    renderBankTabs();
-                    renderFaders();
-                    applyMixerState();
                 }
                 if (typeof data.connected === "boolean") updateConsoleStatus(data.connected, data.model);
-            }
-            else if (data.type === "fader" || data.type === "mute") {
-                // 콘솔 쪽에서 바뀐 값 (피드백)
-                mixerState[`${data.type}:${data.target}`] = data.value;
-                applyMixerState(data.type, data.target);
             }
             else if (data.type === "status_update") {
                 if (data.current_idx != null) renderSnapshotSelect(data.current_idx);

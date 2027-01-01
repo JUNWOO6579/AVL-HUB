@@ -86,6 +86,7 @@ class AtemClient:
         self.connected = False
         self.program_input = None
         self.preview_input = None
+        self.detail = None        # atem_detail.AtemDetail (세부 설정). 받은 명령 블록을 모두 넘겨 준다
         self._last_rx = 0.0
         self._last_hello = 0.0
         self._stop = threading.Event()
@@ -167,6 +168,8 @@ class AtemClient:
                 self._apply(name, body)
 
     def _apply(self, name: str, body: bytes):
+        if self.detail is not None:
+            self.detail.on_command(name, body)
         if name in ("PrgI", "PrvI") and len(body) >= 4 and body[0] == 0:   # M/E 1 만 본다
             src = struct.unpack(">H", body[2:4])[0]
             if name == "PrgI":

@@ -1,307 +1,291 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Master Hub & Production Control</title>
     <link rel="icon" type="image/png" href="logo.png">
     <link rel="stylesheet" href="style.css">
-    <style>
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        /* 비디오 스위처 컷 그리드 스타일 보강 */
-        .switcher-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-            gap: 14px;
-            margin-top: 18px;
-        }
-
-        .switcher-btn {
-            background: #1e222d;
-            border: 2px solid #323846;
-            color: #f0f6fc;
-            padding: 24px 10px;
-            font-size: 18px;
-            font-weight: 700;
-            border-radius: 10px;
-            cursor: pointer;
-            transition: all 0.12s ease;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
-        }
-
-        .switcher-btn:hover {
-            border-color: #58a6ff;
-            background: #252b38;
-        }
-
-        .switcher-btn:active, .switcher-btn.active {
-            background: #e02424 !important;
-            border-color: #ff5c5c !important;
-            color: #ffffff !important;
-            transform: scale(0.96);
-            box-shadow: 0 0 16px rgba(224, 36, 36, 0.7);
-        }
-
-        .switcher-btn.pvw {
-            border-color: #2f9e44;
-            box-shadow: 0 0 12px rgba(47, 158, 68, 0.45);
-        }
-
-        .switcher-btn span.badge {
-            font-size: 11px;
-            color: #8b949e;
-            font-weight: normal;
-        }
-    </style>
+    <link rel="stylesheet" href="av_detail.css">
 </head>
 <body>
 
-    <!-- 스트림덱 전용 뷰 컨테이너 (풀스크린용) -->
+    <!-- Stream Deck style full-screen view -->
     <div id="streamdeck-view" class="view-panel" data-view="streamdeck">
         <div class="deck-grid" id="deck-grid"></div>
     </div>
 
-    <!-- 0. 시스템 보안 로그인 화면 -->
+    <!-- 0. Sign in -->
     <div id="login-overlay" class="login-container">
         <div class="login-card">
-            <div style="display: flex; justify-content: center; margin-bottom: 16px;">
-                <img src="logo.png" alt="Logo" style="height: 48px;" onerror="this.style.display='none'">
+            <div class="login-logo">
+                <img src="logo.png" alt="Logo" onerror="this.style.display='none'">
             </div>
-            <div class="login-title">통합 방송제어 시스템</div>
+            <div class="login-title">AVL Control Hub</div>
+
+            <div class="auth-tabs">
+                <button type="button" id="auth-tab-login" class="active" onclick="setAuthMode('login')">Sign in</button>
+                <button type="button" id="auth-tab-signup" onclick="setAuthMode('signup')">Create account</button>
+            </div>
+            <div id="auth-first" class="auth-hint" style="display: none;">No accounts yet. Create the first one.</div>
 
             <form onsubmit="handleLogin(event)">
-                <div class="form-group" style="margin-bottom: 12px;">
-                    <label>아이디 (ID)</label>
-                    <input type="text" id="login-id" placeholder="ID 입력" required autocomplete="off">
+                <div class="form-group">
+                    <label for="login-id">Username</label>
+                    <input type="text" id="login-id" required maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false">
                 </div>
-                <div class="form-group" style="margin-bottom: 18px;">
-                    <label>비밀번호 (Password)</label>
-                    <input type="password" id="login-pw" placeholder="PW 입력" required>
+                <div class="form-group">
+                    <label for="login-pw">Password<span class="signup-only" style="display: none;"> (8+ characters)</span></label>
+                    <input type="password" id="login-pw" required maxlength="128" autocomplete="current-password">
                 </div>
-                <div id="login-error" class="login-err-msg">아이디 또는 비밀번호가 일치하지 않습니다.</div>
-                <button type="submit" class="fluent-btn primary" style="width: 100%; height: 44px; font-size: 14px;">로그인</button>
+                <div class="form-group signup-only" style="display: none;">
+                    <label for="signup-pw2">Confirm password</label>
+                    <input type="password" id="signup-pw2" maxlength="128" autocomplete="new-password">
+                </div>
+                <div class="form-group signup-only" style="display: none;">
+                    <label for="signup-code">Join code</label>
+                    <input type="text" id="signup-code" placeholder="e.g. ABCD-2345" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                    <div class="auth-hint">The code shown when the hub was installed. Anyone who already has an account can find it under Settings.</div>
+                </div>
+                <div id="login-error" class="login-err-msg" role="alert"></div>
+                <button type="submit" id="login-submit" class="fluent-btn primary btn-block">Sign in</button>
             </form>
         </div>
     </div>
 
-    <!-- 좌측 사이드바 -->
-    <div class="sidebar">
-        <div class="sidebar-header" onclick="goToHome(event)" style="cursor: pointer; user-select: none;" title="메인 화면으로 이동">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="sidebar-header" onclick="goToHome(event)" title="Go to presets">
             <img src="logo.png" alt="Logo" onerror="this.style.display='none'">
             <span class="sidebar-title">TX-C</span>
         </div>
         <div class="nav-menu">
-            <div class="nav-item active" data-view="overview" onclick="switchView('overview')">AVL 프리셋</div>
-            <div class="nav-item" data-view="audio" onclick="switchView('audio')">음향 콘솔 메뉴</div>
-            <div class="nav-item" onclick="location.href='mixer.html'" title="채널 상세 화면 (게인/EQ/다이내믹스/센드)">믹서 채널 상세 ↗</div>
-            <div class="nav-item" data-view="ptz" onclick="switchView('ptz')">카메라 메뉴</div>
-            <div class="nav-item" data-view="switcher" onclick="switchView('switcher')">비디오 스위처 메뉴</div>
-            <div class="nav-item" data-view="lighting" onclick="switchView('lighting')">조명 메뉴</div>
-            <div class="nav-item" data-view="power" onclick="switchView('power')">순차전원분배기 메뉴</div>
-            <div class="nav-item" data-view="scheduler" onclick="switchView('scheduler')">스케줄러 동기화</div>
-            <div class="nav-item" data-view="deck" onclick="switchView('deck')">터치 패널 UI 설정</div>
-            <div class="nav-item" data-view="settings" onclick="switchView('settings')" style="margin-top: auto;">⚙ 하드웨어 설정</div>
+            <div class="nav-group">Operate</div>
+            <div class="nav-item active" data-view="overview" onclick="switchView('overview')"><span class="nav-ico">▦</span><span>Presets</span></div>
+            <div class="nav-item" data-view="audio" onclick="switchView('audio')"><span class="nav-ico">🎚</span><span>Audio</span></div>
+            <div class="nav-item" data-view="ptz" onclick="switchView('ptz')"><span class="nav-ico">🎥</span><span>Cameras</span></div>
+            <div class="nav-item" data-view="switcher" onclick="switchView('switcher')"><span class="nav-ico">⧉</span><span>Switcher</span></div>
+            <div class="nav-item" data-view="lighting" onclick="switchView('lighting')"><span class="nav-ico">💡</span><span>Lighting</span></div>
+            <div class="nav-item" data-view="power" onclick="switchView('power')"><span class="nav-ico">⏻</span><span>Power</span></div>
+            <div class="nav-group">Setup</div>
+            <div class="nav-item" data-view="deck" onclick="switchView('deck')"><span class="nav-ico">▤</span><span>Touch panel</span></div>
+            <div class="nav-item" data-view="scheduler" onclick="switchView('scheduler')"><span class="nav-ico">⏰</span><span>Schedules</span></div>
+            <div class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="nav-ico">⚙</span><span>Settings</span></div>
         </div>
-        <div class="nav-item" onclick="handleLogout()" style="color: var(--accent-red); border-top: 1px solid var(--border); margin-top: 8px; padding-top: 12px; cursor: pointer;">
-            로그아웃
-        </div>
-    </div>
+        <div class="nav-item nav-logout" onclick="handleLogout()"><span class="nav-ico">⎋</span><span>Sign out</span></div>
+    </nav>
 
-    <!-- 우측 메인 작업 영역 -->
+    <!-- Main area -->
     <div class="main-view">
-        <!-- 공통 상태바: 서버 연결 / 장비 상태 / 현재 씬 / 최근 로그 -->
+        <!-- One status bar: hub link / devices / current scene / activity -->
         <div class="hub-statusbar">
-            <span id="hub-link" class="hub-chip bad"><span class="dot"></span>서버 연결 중</span>
+            <span id="hub-link" class="hub-chip bad"><span class="dot"></span><span class="hub-link-text">Connecting</span></span>
             <div id="hub-devices" class="hub-devices"></div>
-            <div style="flex:1"></div>
-            <span id="hub-scene" class="hub-scene">현재 씬 <b>-</b></span>
+            <div class="spacer"></div>
+            <span id="hub-scene" class="hub-scene">Scene <b>-</b></span>
+            <div id="hub-log" class="hub-log">
+                <button type="button" class="hub-log-head" onclick="toggleLog()" title="Recent activity">
+                    <span id="hub-log-last">Ready</span>
+                    <span class="hub-log-toggle">▾</span>
+                </button>
+                <div id="hub-log-list" class="hub-log-list"></div>
+            </div>
         </div>
-        <!-- 1. 씬 매크로 -->
+
+        <!-- 1. Presets -->
         <div id="view-overview" class="view-section active">
             <div class="view-header">
-                <div class="view-title">AVL PRESET</div>
-                <span id="active-info" style="font-size: 13px; color: var(--accent);">연결 대기 중...</span>
-                <span id="console-status" style="font-size: 13px; margin-left: 12px; color: var(--text-dim, #888);">CONSOLE: -</span>
+                <div class="view-title">Presets</div>
+                <span id="active-info" class="compat-hidden"></span>
+                <span id="console-status" class="compat-hidden"></span>
+                <button type="button" class="fluent-btn" id="preset-edit-btn" onclick="togglePresetEdit()">Edit</button>
             </div>
-            <!-- 자연어 명령: 미리보기로 확인한 뒤 실행 -->
+            <div class="macro-grid" id="macro-container"></div>
+            <!-- Natural language command: check the plan, then run -->
             <div class="nl-box">
                 <div class="nl-row">
                     <input id="nl-input" type="text" maxlength="300" autocomplete="off"
-                        placeholder="자연어 명령 (예: 스피치 준비 / 2번 카메라 3번 프리셋 하고 보컬 꺼)"
+                        placeholder="Type a command, e.g. &quot;speech ready&quot; or &quot;camera 2 preset 3, mute vocal&quot;"
                         onkeydown="if (event.key === 'Enter') { event.preventDefault(); previewNL(); }">
-                    <button class="fluent-btn primary" id="nl-preview-btn" onclick="previewNL()">미리보기</button>
+                    <button class="fluent-btn primary" id="nl-preview-btn" onclick="previewNL()">Preview</button>
                 </div>
                 <div id="nl-plan" class="nl-plan" style="display: none;"></div>
             </div>
-            <div class="macro-grid" id="macro-container"></div>
         </div>
 
-        <!-- 2. 음향 콘솔 랙 -->
+        <!-- 2. Audio -->
         <div id="view-audio" class="view-section">
             <div class="view-header">
-                <div class="view-title">음향 콘솔 MENU</div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <select id="snap-select" style="padding: 6px 12px; background: var(--bg-input); color:#fff; border: 1px solid var(--border); border-radius: 4px; min-width: 220px; font-size: 12px;"></select>
-                    <button class="fluent-btn primary" onclick="loadSnapshot()">스냅샷 로드</button>
-                    <button class="fluent-btn" onclick="navRecall('prev')">◀ 이전</button>
-                    <button class="fluent-btn" onclick="navRecall('next')">다음 ▶</button>
+                <div class="view-title">Audio</div>
+                <div class="header-tools">
+                    <select id="snap-select" class="inline-select wide" title="Console snapshot / scene"></select>
+                    <button class="fluent-btn primary" onclick="loadSnapshot()">Recall</button>
+                    <button class="fluent-btn" onclick="navRecall('prev')" title="Previous snapshot">◀</button>
+                    <button class="fluent-btn" onclick="navRecall('next')" title="Next snapshot">▶</button>
+                    <button class="fluent-btn" onclick="location.href='mixer.html'" title="Open the console full screen">Full screen ↗</button>
                 </div>
             </div>
-            
-            <div class="bank-tabs">
-                <button class="bank-btn active" onclick="switchBank('1-12', this)">CH 1-12</button>
-                <button class="bank-btn" onclick="switchBank('13-24', this)">CH 13-24</button>
-                <button class="bank-btn" onclick="switchBank('25-36', this)">CH 25-36</button>
-                <button class="bank-btn" onclick="switchBank('37-40', this)">CH 37-40 & AUX</button>
-                <button class="bank-btn" onclick="switchBank('dca', this)">DCA & 메인 L/R</button>
-            </div>
-            
-            <div class="fader-rack" id="fader-rack"></div>
+            <!-- mixer.html is loaded only while this view is open (app.js switchView) -->
+            <div id="mixer-frame" class="mixer-frame"></div>
         </div>
 
-        <!-- 3. PTZ 카메라 -->
+        <!-- 3. Cameras -->
         <div id="view-ptz" class="view-section">
             <div class="view-header">
-                <div class="view-title">CAM CTL MENU</div>
-                <div id="ptz-port-display" style="font-size: 12px; color: var(--accent-orange);">모드: VISCA over IP (UDP 52381)</div>
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <div class="bank-tabs" id="ptz-cam-tabs" style="margin-bottom: 0;"></div>
-                <div style="display: flex; gap: 6px;">
-                    <button class="fluent-btn" onclick="addNewPTZCam()" style="color: var(--accent-orange); border-color: var(--accent-orange);">+ 카메라 추가</button>
-                    <button class="fluent-btn" onclick="removeActivePTZCam()" style="color: var(--accent-red); border-color: var(--accent-red);">- 제거</button>
+                <div class="view-title">Cameras</div>
+                <span id="ptz-port-display" class="compat-hidden"></span>
+                <div class="header-tools">
+                    <div class="bank-tabs" id="ptz-cam-tabs"></div>
+                    <button class="fluent-btn" onclick="addNewPTZCam()" title="Add a camera">+ Add</button>
                 </div>
-            </div>
-
-            <div style="background: var(--bg-surface); border: 1px solid var(--border); padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <span style="font-size: 13px; font-weight: bold; color: var(--accent-orange);" id="current-cam-label">CAM 1 설정</span>
-                    <input type="text" id="ptz-target-name" placeholder="카메라 명칭" style="width: 110px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
-                    <input type="text" id="ptz-target-ip" placeholder="IP" style="width: 130px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
-                    <button class="fluent-btn" onclick="openDiscovery('ptz')" title="네트워크에서 카메라 찾기" style="padding: 4px 10px; font-size: 12px;">🔍 찾기</button>
-                    <input type="number" id="ptz-target-port" placeholder="포트" style="width: 70px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
-                    <select id="ptz-target-proto" title="VISCA 전송 방식" style="padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 12px;">
-                        <option value="raw">VISCA raw (PTZOptics 등)</option>
-                        <option value="sony">VISCA over IP (Sony 헤더)</option>
-                    </select>
-                </div>
-                <button class="fluent-btn primary" onclick="savePTZCamConfig()">카메라 설정 저장</button>
             </div>
 
             <div class="ptz-layout">
                 <div class="ptz-control">
                     <div class="ptz-pad" id="ptz-pad">
                         <button data-dir="upleft">↖</button><button data-dir="up">▲</button><button data-dir="upright">↗</button>
-                        <button data-dir="left">◀</button><button data-home="1" title="홈 위치">⌂</button><button data-dir="right">▶</button>
+                        <button data-dir="left">◀</button><button data-home="1" title="Home position">⌂</button><button data-dir="right">▶</button>
                         <button data-dir="downleft">↙</button><button data-dir="down">▼</button><button data-dir="downright">↘</button>
                     </div>
                     <div class="ptz-row">
-                        <label>속도</label>
+                        <label>Speed</label>
                         <input type="range" id="ptz-speed" min="1" max="18" value="8" oninput="document.getElementById('ptz-speed-val').textContent=this.value">
                         <span id="ptz-speed-val">8</span>
                     </div>
                     <div class="ptz-row">
-                        <label>줌</label>
-                        <button class="fluent-btn ptz-hold" data-zoom="out">－ WIDE</button>
-                        <button class="fluent-btn ptz-hold" data-zoom="in">＋ TELE</button>
+                        <label>Zoom</label>
+                        <button class="fluent-btn ptz-hold" data-zoom="out">－ Wide</button>
+                        <button class="fluent-btn ptz-hold" data-zoom="in">＋ Tele</button>
                     </div>
                     <div class="ptz-row">
-                        <label>포커스</label>
-                        <button class="fluent-btn" onclick="ptzFocus('auto')">AUTO</button>
-                        <button class="fluent-btn ptz-hold" data-focus="near">NEAR</button>
-                        <button class="fluent-btn ptz-hold" data-focus="far">FAR</button>
+                        <label>Focus</label>
+                        <button class="fluent-btn" onclick="ptzFocus('auto')">Auto</button>
+                        <button class="fluent-btn ptz-hold" data-focus="near">Near</button>
+                        <button class="fluent-btn ptz-hold" data-focus="far">Far</button>
                     </div>
-                    <div style="font-size: 11px; color: var(--text-muted); line-height: 1.5;">버튼을 누르고 있는 동안 움직이고, 손을 떼면 멈춥니다.</div>
+                    <div class="hint">Hold a button to move. Let go to stop.</div>
                 </div>
-                <div style="flex: 1; min-width: 0;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                        <span style="font-size: 13px; font-weight: bold;">프리셋</span>
-                        <label class="store-toggle"><input type="checkbox" id="ptz-store-mode" onchange="renderPTZPresets()"> 현재 위치를 프리셋으로 저장하기</label>
+                <div class="ptz-presets">
+                    <div class="row-between">
+                        <span class="sub-title">Presets</span>
+                        <label class="store-toggle"><input type="checkbox" id="ptz-store-mode" onchange="renderPTZPresets()"> Save current position</label>
                     </div>
-                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;" id="ptz-preset-grid"></div>
+                    <div class="ptz-preset-grid" id="ptz-preset-grid"></div>
                 </div>
             </div>
+
+            <!-- Connection (rarely changed, so folded away) -->
+            <details class="fold" id="ptz-conn">
+                <summary><span id="current-cam-label">CAM 1</span> connection</summary>
+                <div class="fold-body">
+                    <div class="inline-form">
+                        <input type="text" id="ptz-target-name" placeholder="Camera name" class="w-name">
+                        <input type="text" id="ptz-target-ip" placeholder="IP address" class="w-ip">
+                        <button class="fluent-btn" onclick="openDiscovery('ptz')" title="Find cameras on the network">Find</button>
+                        <input type="number" id="ptz-target-port" placeholder="Port" class="w-port">
+                        <select id="ptz-target-proto" title="VISCA transport">
+                            <option value="raw">VISCA raw (AVMatrix, PTZOptics…)</option>
+                            <option value="sony">VISCA over IP (Sony header)</option>
+                        </select>
+                    </div>
+                    <div class="inline-form">
+                        <button class="fluent-btn" id="ptz-check-btn" onclick="checkPTZCam()" title="Finds the right port and transport without moving the camera">Test connection</button>
+                        <button class="fluent-btn primary" onclick="savePTZCamConfig()">Save camera</button>
+                        <div class="spacer"></div>
+                        <button class="fluent-btn danger" onclick="removeActivePTZCam()">Remove camera</button>
+                    </div>
+                    <div id="ptz-check-result" role="status" style="display: none;"></div>
+                </div>
+            </details>
+
+            <!-- Advanced camera settings (av_detail.js) -->
+            <details class="fold">
+                <summary>Advanced camera settings</summary>
+                <div class="fold-body">
+                    <div class="avd-head">
+                        <div class="bank-tabs" id="cam-detail-tabs"></div>
+                        <button class="fluent-btn" id="cam-detail-reload" onclick="avDetail.reloadCam()">Reload</button>
+                    </div>
+                    <div id="cam-detail-status" class="avd-status" role="status"></div>
+                    <div id="cam-detail-body" class="avd-panel"></div>
+                </div>
+            </details>
         </div>
 
-        <!-- 4. 비디오 스위처 제어 뷰 (단독 탭) -->
+        <!-- 4. Switcher -->
         <div id="view-switcher" class="view-section">
             <div class="view-header">
                 <div>
-                    <div class="view-title">비디오 스위처 PGM 제어</div>
-                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;" id="current-switcher-name">현재 기종: Blackmagic ATEM Mini (4채널)</div>
+                    <div class="view-title">Switcher</div>
+                    <div class="view-sub" id="current-switcher-name">Blackmagic ATEM Mini (4 inputs)</div>
                 </div>
-                <span id="switcherStatusIndicator" style="font-size: 13px; font-weight: bold; padding: 4px 10px; border-radius: 12px; background: #222; border: 1px solid #444;">● 연결 확인 중</span>
+                <span id="switcherStatusIndicator" class="compat-hidden"></span>
             </div>
 
-            <!-- 기종별 채널 수에 맞춰 동적으로 생성되는 컷 버튼 그리드 -->
+            <!-- Cut buttons, one per input of the selected model -->
             <div class="switcher-grid" id="switcherChannelGrid"></div>
+
+            <!-- Advanced switcher settings (av_detail.js) -->
+            <details class="fold">
+                <summary>Advanced switcher settings</summary>
+                <div class="fold-body">
+                    <div id="sw-detail-status" class="avd-status" role="status"></div>
+                    <div id="sw-detail-body" class="avd-cards"></div>
+                </div>
+            </details>
         </div>
 
-        <!-- 4-1. 조명 큐 제어 -->
+        <!-- 4-1. Lighting -->
         <div id="view-lighting" class="view-section">
             <div class="view-header">
                 <div>
-                    <div class="view-title">조명 큐 제어</div>
-                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;" id="light-target-label">OSC /cmd "Goto Cue N"</div>
+                    <div class="view-title">Lighting</div>
+                    <div class="view-sub" id="light-target-label">OSC /cmd "Goto Cue N"</div>
                 </div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <span style="font-size: 13px; color: var(--text-muted);">현재 큐 <b id="light-current-cue" style="color: var(--accent-orange); font-size: 16px;">-</b></span>
-                </div>
+                <span class="header-stat">Current cue <b id="light-current-cue">-</b></span>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 16px; background: var(--bg-surface); border: 1px solid var(--border); padding: 10px 14px; border-radius: 6px;">
-                <span style="font-size: 13px; font-weight: bold;">큐 직접 실행</span>
-                <input type="number" step="0.1" id="light-manual-cue" placeholder="큐 번호" style="width: 110px; padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff;">
+            <div class="switcher-grid" id="light-cue-grid"></div>
+            <div class="tool-row">
+                <span class="sub-title">Go to cue</span>
+                <input type="number" step="0.1" id="light-manual-cue" placeholder="Cue #" class="w-port">
                 <button class="fluent-btn primary" onclick="fireManualCue()">GO</button>
-                <div style="flex: 1"></div>
-                <input type="text" id="light-new-name" placeholder="버튼 이름 (예: 회의 시작)" style="width: 180px; padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff;">
-                <input type="number" step="0.1" id="light-new-cue" placeholder="큐" style="width: 80px; padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: #fff;">
-                <button class="fluent-btn" style="color: var(--accent-orange); border-color: var(--accent-orange);" onclick="addLightingCue()">+ 큐 버튼 추가</button>
+                <div class="spacer"></div>
+                <input type="text" id="light-new-name" placeholder="Button name" class="w-name">
+                <input type="number" step="0.1" id="light-new-cue" placeholder="Cue" class="w-port">
+                <button class="fluent-btn" onclick="addLightingCue()">+ Add cue button</button>
             </div>
-            <div class="switcher-grid" id="light-cue-grid" style="margin-top: 0;"></div>
         </div>
 
-        <!-- 5. 순차전원 -->
+        <!-- 5. Power sequencer -->
         <div id="view-power" class="view-section">
             <div class="view-header">
-                <div class="view-title">순차전원분배기 제어</div>
+                <div class="view-title">Power</div>
             </div>
-            <div style="display: flex; gap: 16px;">
-                <button class="fluent-btn primary" style="flex:1; height:70px; font-size: 15px; background: var(--accent-green); border-color: var(--accent-green);" onclick="sendPower(0, 1)">전체 전원 순차 켜기 (ALL ON)</button>
-                <button class="fluent-btn" style="flex:1; height:70px; font-size: 15px; border-color: var(--accent-red); color: var(--accent-red);" onclick="sendPower(0, 0)">전체 전원 순차 끄기 (ALL OFF)</button>
+            <div class="power-row">
+                <button class="fluent-btn power-on" onclick="sendPower(0, 1)">All ON<small>Sequenced power up</small></button>
+                <button class="fluent-btn power-off" onclick="confirmPowerOff()">All OFF<small>Sequenced power down</small></button>
             </div>
         </div>
 
-        <!-- 6. 터치 패널 UI 설정 -->
+        <!-- 6. Touch panel layout -->
         <div id="view-deck" class="view-section">
             <div class="view-header">
                 <div>
-                    <div class="view-title">터치 패널 UI 설정</div>
-                    <div style="color: var(--text-muted); font-size: 12px; margin-top: 4px;">슬롯을 클릭하여 라벨과 매크로를 설정하세요. 6칸 모두 버튼으로 쓰고, 패널에서는 좌우로 밀어서 페이지를 넘깁니다. 아이콘 칸에 이모지 대신 글자를 넣으면 작은 태그로 표시됩니다.</div>
+                    <div class="view-title">Touch panel</div>
+                    <div class="view-sub">Tap a slot to set its label and preset. On the panel, swipe left or right to change pages. Text in the icon field shows as a small tag.</div>
                 </div>
-                <button class="fluent-btn primary" onclick="saveDeckLayoutToServer()" style="padding: 8px 18px; font-weight: bold;">
-                    💾 패널에 즉시 적용
-                </button>
+                <button class="fluent-btn primary" onclick="saveDeckLayoutToServer()">Send to panel</button>
             </div>
 
-            <div style="display: flex; justify-content: space-between; align-items: center; margin: 0 auto 16px auto; width: 100%; max-width: 680px; background: var(--bg-surface); padding: 10px 16px; border-radius: 8px; border: 1px solid var(--border); box-sizing: border-box;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <button class="fluent-btn" type="button" onclick="changeDeckPreviewPage(-1)">◀ 이전 페이지</button>
-                    <span id="deck-preview-page-indicator" style="font-weight: bold; font-size: 14px; color: var(--accent);">Page 1 / 1</span>
-                    <button class="fluent-btn" type="button" onclick="changeDeckPreviewPage(1)">다음 페이지 ▶</button>
+            <div class="deck-pager">
+                <div class="inline-form">
+                    <button class="fluent-btn" type="button" onclick="changeDeckPreviewPage(-1)">◀</button>
+                    <span id="deck-preview-page-indicator" class="pager-label">Page 1 / 1</span>
+                    <button class="fluent-btn" type="button" onclick="changeDeckPreviewPage(1)">▶</button>
                 </div>
-                <div style="display: flex; gap: 8px;">
-                    <button class="fluent-btn" type="button" onclick="addNewDeckPage()" style="border-color: var(--accent-green); color: var(--accent-green);">+ 새 페이지 추가</button>
-                    <button class="fluent-btn" type="button" onclick="deleteCurrentDeckPage()" style="border-color: var(--accent-red); color: var(--accent-red);">- 현재 페이지 삭제</button>
+                <div class="inline-form">
+                    <button class="fluent-btn" type="button" onclick="addNewDeckPage()">+ Page</button>
+                    <button class="fluent-btn danger" type="button" onclick="deleteCurrentDeckPage()">Delete page</button>
                 </div>
             </div>
 
@@ -309,53 +293,53 @@
                 <div id="deck-editor-grid"></div>
             </div>
 
-            <div id="slot-config-panel" style="width: 100%; max-width: 820px; margin: 20px auto 0 auto; padding: 20px; background: #161b22; border-radius: 12px; border: 1px solid #30363d; display: none; box-sizing: border-box;">
-                <h3 id="selected-slot-title" style="margin-top: 0; font-size: 15px; color: #58a6ff; margin-bottom: 12px;">슬롯 설정</h3>
-                <div style="display: grid; grid-template-columns: 1fr 1fr 2fr 1.2fr; gap: 14px; align-items: end;">
-                    <div>
-                        <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">표시 라벨 (Title)</label>
-                        <input type="text" id="slot-input-title" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" oninput="updateSlotPreview()">
+            <div id="slot-config-panel" class="slot-config" style="display: none;">
+                <h3 id="selected-slot-title">Slot</h3>
+                <div class="slot-config-grid">
+                    <div class="form-group">
+                        <label>Label</label>
+                        <input type="text" id="slot-input-title" oninput="updateSlotPreview()">
                     </div>
-                    <div>
-                        <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">아이콘 (Emoji / Text)</label>
-                        <input type="text" id="slot-input-icon" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" oninput="updateSlotPreview()">
+                    <div class="form-group">
+                        <label>Icon (emoji or text)</label>
+                        <input type="text" id="slot-input-icon" oninput="updateSlotPreview()">
                     </div>
-                    <div>
-                        <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">실행할 씬 매크로</label>
-                        <select id="slot-input-action" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" onchange="updateSlotPreview()"></select>
+                    <div class="form-group">
+                        <label>Preset to run</label>
+                        <select id="slot-input-action" onchange="updateSlotPreview()"></select>
                     </div>
-                    <div>
-                        <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 6px;">실행 방식</label>
-                        <select id="slot-input-hold" style="width: 100%; padding: 8px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: white;" onchange="updateSlotPreview()">
-                            <option value="auto">자동</option>
-                            <option value="0">탭하면 실행</option>
-                            <option value="1">길게 눌러야 실행</option>
+                    <div class="form-group">
+                        <label>Trigger</label>
+                        <select id="slot-input-hold" onchange="updateSlotPreview()">
+                            <option value="auto">Auto</option>
+                            <option value="0">Tap</option>
+                            <option value="1">Press and hold</option>
                         </select>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- 7. 자동화 이벤트 스케줄러 -->
+        <!-- 7. Schedules -->
         <div id="view-scheduler" class="view-section">
             <div class="view-header">
                 <div>
-                    <div class="view-title">자동화 이벤트 스케줄러</div>
-                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">지정된 요일과 시각에 등록된 씬 매크로를 자동으로 트리거합니다.</div>
+                    <div class="view-title">Schedules</div>
+                    <div class="view-sub">Runs a preset automatically on the chosen days and time.</div>
                 </div>
-                <button class="fluent-btn primary" onclick="openNewScheduleModal()">+ 새 스케줄 등록</button>
+                <button class="fluent-btn primary" onclick="openNewScheduleModal()">+ New schedule</button>
             </div>
 
-            <div style="background: var(--bg-surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;">
-                <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
+            <div class="table-wrap">
+                <table class="sched-table">
                     <thead>
-                        <tr style="background: rgba(255,255,255,0.04); border-bottom: 1px solid var(--border); color: var(--text-muted);">
-                            <th style="padding: 12px 16px;">상태</th>
-                            <th style="padding: 12px 16px;">스케줄 명칭</th>
-                            <th style="padding: 12px 16px;">실행 요일</th>
-                            <th style="padding: 12px 16px;">실행 시각</th>
-                            <th style="padding: 12px 16px;">연동 씬 매크로</th>
-                            <th style="padding: 12px 16px; text-align: right;">관리</th>
+                        <tr>
+                            <th>On</th>
+                            <th>Name</th>
+                            <th>Days</th>
+                            <th>Time</th>
+                            <th>Preset</th>
+                            <th class="right"></th>
                         </tr>
                     </thead>
                     <tbody id="schedule-list-body"></tbody>
@@ -363,18 +347,18 @@
             </div>
         </div>
 
-        <!-- 8. 하드웨어 설정 (비디오 스위처 기종/IP 포함) -->
+        <!-- 8. Settings -->
         <div id="view-settings" class="view-section">
             <div class="view-header">
-                <div class="view-title">하드웨어 연결 & 통신 설정</div>
-                <div style="display: flex; gap: 8px;">
-                    <button class="fluent-btn" onclick="openDiscovery()" title="같은 네트워크의 장비를 찾아 IP 를 알려줍니다">🔍 장비 찾기</button>
-                    <button class="fluent-btn primary" onclick="saveConfig()">설정 저장 및 연결 적용</button>
+                <div class="view-title">Settings</div>
+                <div class="header-tools">
+                    <button class="fluent-btn" onclick="openDiscovery()" title="Find devices on this network">Find devices</button>
+                    <button class="fluent-btn primary" onclick="saveConfig()">Save &amp; connect</button>
                 </div>
             </div>
             <div class="setting-grid">
                 <div class="form-group">
-                    <label>콘솔 제조사</label>
+                    <label>Console brand</label>
                     <select id="cfg-brand" onchange="onBrandChange()">
                         <option value="Behringer">Behringer</option>
                         <option value="Yamaha">YAMAHA</option>
@@ -387,193 +371,202 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>세부 콘솔 기종</label>
+                    <label>Console model</label>
                     <select id="cfg-model" onchange="onModelChange()"></select>
                 </div>
                 <div class="form-group">
-                    <label>콘솔 IP 주소</label>
-                    <input type="text" id="cfg-audio-ip" value="" placeholder="장비 찾기로 자동 입력">
+                    <label>Console IP</label>
+                    <input type="text" id="cfg-audio-ip" value="" placeholder="Fill with Find devices">
                 </div>
                 <div class="form-group">
-                    <label>콘솔 통신 포트</label>
+                    <label>Console port</label>
                     <input type="number" id="cfg-audio-port" value="2223">
                 </div>
 
-                <!-- 비디오 스위처 기종 선택 드롭다운 -->
                 <div class="form-group">
-                    <label>비디오 스위처 기종</label>
-                    <select id="cfg-switcher-model" onchange="onSwitcherModelChange()">
-                        <!-- JS에서 동적으로 기종 및 제조사 optgroup 생성 -->
-                    </select>
+                    <label>Video switcher model</label>
+                    <select id="cfg-switcher-model" onchange="onSwitcherModelChange()"></select>
                 </div>
                 <div class="form-group">
-                    <label>비디오 스위처 IP 주소</label>
-                    <input type="text" id="cfg-switcher-ip" value="" placeholder="장비 찾기로 자동 입력">
+                    <label>Video switcher IP</label>
+                    <input type="text" id="cfg-switcher-ip" value="" placeholder="Fill with Find devices">
                 </div>
 
                 <div class="form-group">
-                    <label>조명 콘솔 IP 주소 (OSC)</label>
-                    <input type="text" id="cfg-light-ip" value="" placeholder="장비 찾기로 자동 입력">
+                    <label>Lighting console IP (OSC)</label>
+                    <input type="text" id="cfg-light-ip" value="" placeholder="Fill with Find devices">
                 </div>
                 <div class="form-group">
-                    <label>조명 콘솔 OSC 포트</label>
+                    <label>Lighting console OSC port</label>
                     <input type="number" id="cfg-light-port" value="8000">
                 </div>
                 <div class="form-group">
-                    <label>순차전원분배기 IP 주소</label>
-                    <input type="text" id="cfg-power-ip" value="" placeholder="장비 찾기로 자동 입력">
+                    <label>Power sequencer IP</label>
+                    <input type="text" id="cfg-power-ip" value="" placeholder="Fill with Find devices">
                 </div>
+            </div>
+
+            <!-- Accounts: join code and members (server accounts.py) -->
+            <div class="acct-box">
+                <div class="acct-title">Accounts</div>
+                <div class="acct-row">
+                    <span>Join code <b id="acct-code" class="acct-code">-</b></span>
+                    <button class="fluent-btn" onclick="renewJoinCode()">New code</button>
+                </div>
+                <div class="auth-hint">Give this code to a new person so they can create an account from the sign-in screen.</div>
+                <div id="acct-list"></div>
             </div>
         </div>
     </div>
 
-    <!-- 실행 로그 (우하단) -->
-    <div id="hub-log" class="hub-log">
-        <div class="hub-log-head" onclick="toggleLog()">
-            <span>📋 로그</span>
-            <span id="hub-log-last">대기 중</span>
-            <span class="hub-log-toggle">▲</span>
-        </div>
-        <div id="hub-log-list" class="hub-log-list"></div>
-    </div>
-
-    <!-- 장비 IP 자동 검색 -->
+    <!-- Find devices -->
     <div id="modal-discovery" class="modal">
-        <div class="modal-content" style="width: 760px; max-width: 94vw; max-height: 86vh; display: flex; flex-direction: column;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <h3 style="font-size: 16px;">🔍 장비 찾기</h3>
-                <div style="display: flex; gap: 6px;">
-                    <button class="fluent-btn" id="disc-rescan" onclick="startDiscovery()">다시 찾기</button>
-                    <button class="fluent-btn" onclick="closeModal('discovery')">닫기</button>
+        <div class="modal-content modal-wide">
+            <div class="modal-head">
+                <h3>Find devices</h3>
+                <div class="inline-form">
+                    <button class="fluent-btn" id="disc-rescan" onclick="startDiscovery()">Scan again</button>
+                    <button class="fluent-btn" onclick="closeModal('discovery')">Close</button>
                 </div>
             </div>
-            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.6; margin-bottom: 10px;">
-                허브와 같은 네트워크(공유기)에 연결된 믹서, 스위처, 카메라, 조명 장비를 찾습니다. 장비는 켜져 있어야 하고, 장비에 제어 명령은 보내지 않습니다.<br>
-                원하는 장비 옆에서 어디에 쓸지 고르고 <b>넣기</b>를 누르면 IP 칸이 채워집니다. 그 다음 <b>저장</b> 버튼을 눌러 주세요.
+            <div class="modal-note">
+                Looks for mixers, switchers, cameras and lighting on the same network as the hub. Devices must be powered on. No control commands are sent.<br>
+                Pick what each device is for and press <b>Use</b> to fill in its IP, then press <b>Save</b>.
             </div>
-            <div id="disc-status" style="font-size: 13px; margin-bottom: 8px;"></div>
+            <div id="disc-status" class="disc-status"></div>
             <div id="disc-list" class="disc-list"></div>
         </div>
     </div>
 
-    <!-- 매크로 편집 전용 모달 -->
+    <!-- Preset editor -->
     <div id="modal-macro-edit" class="modal">
-        <div class="modal-content macro-editor" style="width: 640px; max-width: 94vw;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-                <h3 id="macro-modal-title" style="font-size: 16px;">원클릭 씬 매크로 설정</h3>
-                <button class="btn-card-act" style="font-size: 16px;" onclick="closeModal('macro-edit')">✕</button>
+        <div class="modal-content macro-editor">
+            <div class="modal-head">
+                <h3 id="macro-modal-title">Preset</h3>
+                <button class="btn-card-act" onclick="closeModal('macro-edit')" title="Close">✕</button>
             </div>
             <div class="me-row">
                 <div class="form-group">
-                    <label>버튼 명칭</label>
-                    <input type="text" id="m-edit-title" placeholder="예: 발표 / 발언">
+                    <label>Name</label>
+                    <input type="text" id="m-edit-title" placeholder="e.g. Speech">
                 </div>
                 <div class="form-group">
-                    <label>설명</label>
-                    <input type="text" id="m-edit-desc" placeholder="예: 발표자 마이크 오픈 / 타이트 샷">
+                    <label>Description</label>
+                    <input type="text" id="m-edit-desc" placeholder="e.g. Presenter mic on / tight shot">
                 </div>
             </div>
 
-            <div class="me-section">① 전원</div>
+            <div class="me-section">1 · Power</div>
             <div class="form-group">
                 <select id="m-edit-power">
-                    <option value="">(동작 없음)</option>
-                    <option value="1">전체 전원 순차 켜기 (ON)</option>
-                    <option value="0">전체 전원 순차 끄기 (OFF) · 패널에서 길게 눌러야 실행</option>
+                    <option value="">(no change)</option>
+                    <option value="1">All ON (sequenced)</option>
+                    <option value="0">All OFF (sequenced) · press and hold on the panel</option>
                 </select>
             </div>
 
-            <div class="me-section">② 음향</div>
+            <div class="me-section">2 · Audio</div>
             <div class="form-group">
-                <label>콘솔 스냅샷 / 씬 번호</label>
-                <input type="number" id="m-edit-snap" list="m-snap-list" placeholder="넘기지 않으려면 빈칸">
+                <label>Console snapshot / scene</label>
+                <input type="number" id="m-edit-snap" list="m-snap-list" placeholder="Leave empty to keep the current one">
                 <datalist id="m-snap-list"></datalist>
             </div>
             <div class="form-group">
-                <label>채널 뮤트 상태 <span style="opacity:.7">(누를 때마다 변경 없음 → <b style="color:#22c55e">ON</b> → <b style="color:#ef4444">MUTE</b>)</span></label>
-                <div id="m-chip-banks" class="bank-tabs" style="margin-bottom:6px;"></div>
+                <label>Channel mutes <span class="dim">(tap to cycle: no change → <b class="txt-on">ON</b> → <b class="txt-mute">MUTE</b>)</span></label>
+                <div id="m-chip-banks" class="bank-tabs"></div>
                 <div id="m-chip-grid" class="ch-chip-grid"></div>
-                <details style="margin-top:8px;">
-                    <summary style="font-size:11px; color: var(--text-muted); cursor:pointer;">직접 입력 (고급)</summary>
-                    <div class="me-row" style="margin-top:8px;">
-                        <div class="form-group"><label>언뮤트 (쉼표 구분)</label><input type="text" id="m-edit-unmute" placeholder="ch/1,ch/2" oninput="renderChannelChips()"></div>
-                        <div class="form-group"><label>뮤트 (쉼표 구분)</label><input type="text" id="m-edit-mute" placeholder="ch/3,ch/4" oninput="renderChannelChips()"></div>
+                <details class="mini-fold">
+                    <summary>Type addresses (advanced)</summary>
+                    <div class="me-row">
+                        <div class="form-group"><label>Unmute (comma separated)</label><input type="text" id="m-edit-unmute" placeholder="ch/1,ch/2" oninput="renderChannelChips()"></div>
+                        <div class="form-group"><label>Mute (comma separated)</label><input type="text" id="m-edit-mute" placeholder="ch/3,ch/4" oninput="renderChannelChips()"></div>
                     </div>
                 </details>
             </div>
 
-            <div class="me-section">③ 카메라 · 영상</div>
+            <div class="me-section">3 · Camera &amp; video</div>
             <div class="me-row three">
                 <div class="form-group">
-                    <label>PTZ 카메라</label>
+                    <label>PTZ camera</label>
                     <select id="m-edit-ptz-cam"></select>
                 </div>
                 <div class="form-group">
-                    <label>PTZ 프리셋</label>
-                    <input type="number" id="m-edit-ptz" min="1" max="255" placeholder="빈칸 = 이동 안 함">
+                    <label>PTZ preset</label>
+                    <input type="number" id="m-edit-ptz" min="1" max="255" placeholder="Empty = don't move">
                 </div>
                 <div class="form-group">
-                    <label>스위처 PGM 입력</label>
+                    <label>Switcher program</label>
                     <select id="m-edit-switcher"></select>
                 </div>
             </div>
 
-            <div class="me-section">④ 조명</div>
+            <div class="me-section">4 · Lighting</div>
             <div class="form-group">
-                <label>조명 큐 번호 (OSC "Goto Cue")</label>
-                <input type="number" step="0.1" id="m-edit-lighting" placeholder="빈칸 = 조명 변경 안 함">
+                <label>Lighting cue (OSC "Goto Cue")</label>
+                <input type="number" step="0.1" id="m-edit-lighting" placeholder="Empty = no change">
             </div>
 
-            <button class="fluent-btn primary" style="width: 100%; height: 42px; margin-top: 8px;" onclick="saveMacroEdit()">저장 완료</button>
+            <button class="fluent-btn primary btn-block" onclick="saveMacroEdit()">Save</button>
         </div>
     </div>
 
-    <!-- 동기화 로딩 모달 -->
-    <div id="modal-sync-loading" class="modal" style="background: rgba(0, 0, 0, 0.85); z-index: 1000000;">
-        <div class="modal-content" style="width: 320px; text-align: center; padding: 30px 20px;">
-            <div style="font-size: 28px; margin-bottom: 12px; animation: spin 1.5s linear infinite;">⏳</div>
-            <div style="font-size: 16px; font-weight: bold; margin-bottom: 8px;">콘솔 동기화 중</div>
-            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.5;">
-                하드웨어 채널 및 스냅샷 데이터를<br>불러오는 중입니다. 잠시만 기다려주세요.
-            </div>
+    <!-- Console sync -->
+    <div id="modal-sync-loading" class="modal modal-blocking">
+        <div class="modal-content modal-small center">
+            <div class="spin">⏳</div>
+            <div class="modal-big">Syncing console</div>
+            <div class="modal-note">Loading channels and snapshots from the console…</div>
         </div>
     </div>
 
-    <!-- 스케줄 모달 -->
+    <!-- Schedule editor -->
     <div id="modal-schedule-edit" class="modal">
-        <div class="modal-content" style="width: 420px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-                <h3 id="sched-modal-title" style="font-size: 16px;">자동화 스케줄 등록</h3>
-                <button class="btn-card-act" onclick="closeModal('schedule-edit')">✕</button>
+        <div class="modal-content modal-mid">
+            <div class="modal-head">
+                <h3 id="sched-modal-title">New schedule</h3>
+                <button class="btn-card-act" onclick="closeModal('schedule-edit')" title="Close">✕</button>
             </div>
             <div class="form-group">
-                <label>스케줄 명칭</label>
-                <input type="text" id="sched-name" placeholder="예: 월요일 정례회의 준비">
+                <label>Name</label>
+                <input type="text" id="sched-name" placeholder="e.g. Monday meeting setup">
             </div>
             <div class="form-group">
-                <label>실행 요일 (다중 선택)</label>
-                <div style="display: flex; gap: 4px;" id="sched-days-group">
-                    <button type="button" class="bank-btn day-btn" data-day="0">일</button>
-                    <button type="button" class="bank-btn day-btn" data-day="1">월</button>
-                    <button type="button" class="bank-btn day-btn" data-day="2">화</button>
-                    <button type="button" class="bank-btn day-btn" data-day="3">수</button>
-                    <button type="button" class="bank-btn day-btn" data-day="4">목</button>
-                    <button type="button" class="bank-btn day-btn" data-day="5">금</button>
-                    <button type="button" class="bank-btn day-btn" data-day="6">토</button>
+                <label>Days</label>
+                <div class="day-row" id="sched-days-group">
+                    <button type="button" class="bank-btn day-btn" data-day="0">Sun</button>
+                    <button type="button" class="bank-btn day-btn" data-day="1">Mon</button>
+                    <button type="button" class="bank-btn day-btn" data-day="2">Tue</button>
+                    <button type="button" class="bank-btn day-btn" data-day="3">Wed</button>
+                    <button type="button" class="bank-btn day-btn" data-day="4">Thu</button>
+                    <button type="button" class="bank-btn day-btn" data-day="5">Fri</button>
+                    <button type="button" class="bank-btn day-btn" data-day="6">Sat</button>
                 </div>
             </div>
             <div class="form-group">
-                <label>실행 시간 (HH:MM)</label>
-                <input type="time" id="sched-time" style="color-scheme: dark;">
+                <label>Time</label>
+                <input type="time" id="sched-time" class="dark-picker">
             </div>
             <div class="form-group">
-                <label>실행할 씬 매크로</label>
+                <label>Preset to run</label>
                 <select id="sched-macro-select"></select>
             </div>
-            <button class="fluent-btn primary" style="width: 100%; height: 42px; margin-top: 10px;" onclick="saveScheduleItem()">스케줄 저장</button>
+            <button class="fluent-btn primary btn-block" onclick="saveScheduleItem()">Save schedule</button>
         </div>
     </div>
 
+    <!-- In-app confirm dialog (replaces browser confirm/alert) -->
+    <div id="modal-ask" class="modal modal-top" role="dialog" aria-modal="true" aria-labelledby="ask-text">
+        <div class="modal-content modal-mid">
+            <div id="ask-text" class="ask-text"></div>
+            <div class="ask-actions">
+                <button type="button" class="fluent-btn" id="ask-cancel">Cancel</button>
+                <button type="button" class="fluent-btn primary" id="ask-ok">OK</button>
+            </div>
+        </div>
+    </div>
+    <div id="toast-box" class="toast-box" aria-live="polite"></div>
+
     <script src="app.js"></script>
+    <script src="av_detail.js"></script>
 </body>
 </html>

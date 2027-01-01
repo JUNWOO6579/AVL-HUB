@@ -19,14 +19,19 @@ from . import osc
 from .base import UDPConsoleDriver, make_banks, parse_target
 from .faderlaw import db_to_norm, norm_to_db
 from .oscparams import OSCParamMixin
-from .strip import Bool, Codec, FaderDB, Text
+from .strip import Bool, Codec, Color, FaderDB, Text
 
 _N, _T = Codec(), Text()
 
 
+# 문서 부록 "WING Colors" 1~12: gray blue, medium blue, dark blue, turquoise, green, olive green,
+# yellow, orange, red, coral, pink, mauve
+WING_COLORS = ["gray", "blue", "blue", "cyan", "green", "green", "yellow", "orange", "red", "red", "pink", "purple"]
+
+
 def _wing_param_map():
     m = {
-        "name": ("name", _T, "s"), "color": ("col", _N, "i"),
+        "name": ("name", _T, "s"), "color": ("col", Color(WING_COLORS, first=1), "i"),
         "trim": ("in/set/trim", _N, "f"), "invert": ("in/set/inv", Bool(), "i"),
         "hpf_on": ("flt/lc", Bool(), "i"), "hpf_freq": ("flt/lcf", _N, "f"),
         "eq_on": ("eq/on", Bool(), "i"),

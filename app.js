@@ -1,6 +1,5 @@
 let ws;
 let currentConsoleBanks = [];
-let currentBank = null;
 let activePTZCam = 1;
 let activePTZPresetMap = {};
 let currentServerConfig = {};
@@ -15,12 +14,12 @@ let currentActiveSwitcherChannel = 1;
 let currentPreviewChannel = null;
 
 const defaultMacros = [
-    { name: "전체 순차 켜기", desc: "순차전원 ALL ON / 믹서 준비", power: 1, snap: 1, unmutes: ["ch/1"], ptz_cam: 1, ptz: 1 },
-    { name: "발표 / 발언", desc: "발표자 마이크 오픈 / 타이트 샷", snap: 2, unmutes: ["ch/1"], mutes: ["ch/2","ch/3"], ptz_cam: 1, ptz: 2, switcher: 2 },
-    { name: "공연 / 밴드", desc: "악기군 오픈 / 와이드 풀샷", snap: 3, unmutes: ["ch/1","ch/2","ch/3","ch/4","ch/5","ch/6","ch/7","ch/8"], ptz_cam: 2, ptz: 3, switcher: 1 },
-    { name: "휴식 / BGM", desc: "차분한 조명 / BGM 채널만 오픈", snap: 1, unmutes: ["ch/5"], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 4 },
-    { name: "영상 상영", desc: "PC 오디오 오픈 / 스위처 PPT", snap: 1, unmutes: ["aux/1","aux/2"], switcher: 4 },
-    { name: "전체 순차 끄기", desc: "All Mute / 순차전원 OFF", snap: 1, unmutes: [], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 8, power: 0 }
+    { name: "All On", desc: "Power sequencer ALL ON / mixer ready", power: 1, snap: 1, unmutes: ["ch/1"], ptz_cam: 1, ptz: 1 },
+    { name: "Speech", desc: "Presenter mic on / tight shot", snap: 2, unmutes: ["ch/1"], mutes: ["ch/2","ch/3"], ptz_cam: 1, ptz: 2, switcher: 2 },
+    { name: "Band", desc: "Instruments on / wide shot", snap: 3, unmutes: ["ch/1","ch/2","ch/3","ch/4","ch/5","ch/6","ch/7","ch/8"], ptz_cam: 2, ptz: 3, switcher: 1 },
+    { name: "Break", desc: "Soft lights / BGM only", snap: 1, unmutes: ["ch/5"], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 4 },
+    { name: "Video", desc: "PC audio on / switcher to slides", snap: 1, unmutes: ["aux/1","aux/2"], switcher: 4 },
+    { name: "All Off", desc: "All mute / power sequencer OFF", snap: 1, unmutes: [], mutes: ["ch/1","ch/2","ch/3"], ptz_cam: 1, ptz: 8, power: 0 }
 ];
 
 let macros = defaultMacros;
@@ -33,15 +32,15 @@ let currentSelectedSlot = null;
 
 let deckPages = [
     [
-        { title: "전체 켜기", icon: "⚡", macro_idx: 0 },
-        { title: "발표/발언", icon: "🎙️", macro_idx: 1 },
-        { title: "공연/밴드", icon: "🎸", macro_idx: 2 },
-        { title: "휴식/BGM", icon: "🎵", macro_idx: 3 },
-        { title: "영상 상영", icon: "🎬", macro_idx: 4 }
+        { title: "All On", icon: "⚡", macro_idx: 0 },
+        { title: "Speech", icon: "🎙️", macro_idx: 1 },
+        { title: "Band", icon: "🎸", macro_idx: 2 },
+        { title: "Break", icon: "🎵", macro_idx: 3 },
+        { title: "Video", icon: "🎬", macro_idx: 4 }
     ]
 ];
 
-const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const CONSOLE_MODELS = {
     // id 는 서버 consoles/__init__.py CONSOLE_REGISTRY 키와 같아야 함. ok:false = 드라이버 없음(안내만 표시)
@@ -53,8 +52,8 @@ const CONSOLE_MODELS = {
     "Midas": [
         { id: "M32", name: "M32 / M32R / M32C", port: 10023 },
         { id: "MR18", name: "MR12 / MR18", port: 10024 },
-        { id: "HD96", name: "Heritage-D 96 (미지원)", port: 0, ok: false },
-        { id: "PRO", name: "PRO Series (미지원)", port: 0, ok: false }
+        { id: "HD96", name: "Heritage-D 96 (not supported)", port: 0, ok: false },
+        { id: "PRO", name: "PRO Series (not supported)", port: 0, ok: false }
     ],
     "Yamaha": [
         { id: "DM3", name: "DM3 / DM3 Standard", port: 49280 },
@@ -72,61 +71,163 @@ const CONSOLE_MODELS = {
     ],
     "Soundcraft": [
         { id: "Ui", name: "Ui12 / Ui16 / Ui24R", port: 80 },
-        { id: "Si", name: "Si Expression / Impact (미지원)", port: 3804, ok: false },
-        { id: "Vi", name: "Vi Series (미지원)", port: 3804, ok: false }
+        { id: "Si", name: "Si Expression / Impact (not supported)", port: 3804, ok: false },
+        { id: "Vi", name: "Vi Series (not supported)", port: 3804, ok: false }
     ],
     "DiGiCo": [
-        { id: "GENERIC_OSC", name: "SD / Quantum (Generic OSC 설정 필요)", port: 8000 }
+        { id: "GENERIC_OSC", name: "SD / Quantum (needs Generic OSC setup)", port: 8000 }
     ],
     "PreSonus": [
-        { id: "StudioLive", name: "StudioLive Series III (미지원)", port: 53000, ok: false }
+        { id: "StudioLive", name: "StudioLive Series III (not supported)", port: 53000, ok: false }
     ],
     "Generic": [
-        { id: "GENERIC_OSC", name: "Generic OSC (주소 직접 설정)", port: 8000 }
+        { id: "GENERIC_OSC", name: "Generic OSC (set addresses yourself)", port: 8000 }
     ]
 };
 
 // =====================================================================
 // 1. 로그인 인증 및 세션 관리
 // =====================================================================
-const AUTH_CREDENTIALS = { id: "admin", pw: "1234" };
+// 로그인 확인은 서버(accounts.py)가 한다. 성공하면 서버가 쿠키를 심고, 웹소켓도 그 쿠키로 통과한다
+let authMode = "login";
+// 터치 패널·믹서 화면에서 로그인하러 온 경우 끝나고 돌아갈 화면
+const AUTH_RETURN_PAGES = ["panel.html", "mixer.html"];
 
-function checkLoginStatus() {
-    const isLoggedIn = sessionStorage.getItem("hub_logged_in");
+async function authApi(action, body = {}) {
+    let res, data;
+    try {
+        res = await fetch(`/api/auth/${action}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        data = await res.json();
+    } catch {
+        throw new Error("Couldn't reach the hub. Try again in a moment.");
+    }
+    if (!res.ok) throw new Error(data.error || "The request didn't go through.");
+    return data;
+}
+
+function showAuthError(msg) {
+    const el = document.getElementById("login-error");
+    el.textContent = msg || "";
+    el.style.display = msg ? "block" : "none";
+}
+
+function setAuthMode(mode) {
+    authMode = mode;
+    const signup = mode === "signup";
+    document.getElementById("auth-tab-login").classList.toggle("active", !signup);
+    document.getElementById("auth-tab-signup").classList.toggle("active", signup);
+    document.querySelectorAll(".signup-only").forEach(el => {
+        el.style.display = signup ? "" : "none";
+        el.querySelectorAll("input").forEach(i => { i.required = signup; });
+    });
+    document.getElementById("login-pw").autocomplete = signup ? "new-password" : "current-password";
+    document.getElementById("login-submit").textContent = signup ? "Create account" : "Sign in";
+    showAuthError("");
+}
+
+// 로그인돼 있으면 화면을 열고 서버에 연결, 아니면 로그인 창을 띄운다
+async function checkLoginStatus() {
     const overlay = document.getElementById("login-overlay");
-    if (overlay) {
-        if (isLoggedIn === "true") overlay.style.display = "none";
-        else {
-            overlay.style.display = "flex";
-            const idInput = document.getElementById("login-id");
-            if (idInput) idInput.focus();
-        }
+    overlay.style.display = "flex";
+    let st;
+    try {
+        st = await authApi("state");
+    } catch (err) {
+        showAuthError(err.message);
+        setTimeout(checkLoginStatus, 3000);
+        return;
     }
+    if (st.user) {
+        enterHub();
+        return;
+    }
+    setAuthMode(st.has_users ? "login" : "signup");
+    document.getElementById("auth-first").style.display = st.has_users ? "none" : "block";
+    document.getElementById("login-id").focus();
 }
 
-function handleLogin(e) {
+function enterHub() {
+    const next = new URLSearchParams(location.search).get("next");
+    if (AUTH_RETURN_PAGES.includes(next)) {
+        location.replace(next);
+        return;
+    }
+    document.getElementById("login-overlay").style.display = "none";
+    switchView("overview");
+    connectWS();
+}
+
+async function handleLogin(e) {
     e.preventDefault();
-    const id = document.getElementById("login-id").value.trim();
-    const pw = document.getElementById("login-pw").value.trim();
-    const errEl = document.getElementById("login-error");
-
-    if (id === AUTH_CREDENTIALS.id && pw === AUTH_CREDENTIALS.pw) {
-        sessionStorage.setItem("hub_logged_in", "true");
-        if (errEl) errEl.style.display = "none";
-        document.getElementById("login-overlay").style.display = "none";
-        switchView("overview");
-    } else {
-        if (errEl) errEl.style.display = "block";
-        document.getElementById("login-pw").value = "";
-        document.getElementById("login-pw").focus();
+    const val = id => document.getElementById(id).value;
+    const signup = authMode === "signup";
+    if (signup && val("login-pw") !== val("signup-pw2")) {
+        showAuthError("The passwords don't match.");
+        return;
+    }
+    const btn = document.getElementById("login-submit");
+    btn.disabled = true;
+    showAuthError("");
+    try {
+        await authApi(authMode, {
+            id: val("login-id"), pw: val("login-pw"),
+            ...(signup ? { code: val("signup-code") } : {})
+        });
+        ["login-pw", "signup-pw2", "signup-code"].forEach(id => { document.getElementById(id).value = ""; });
+        enterHub();
+    } catch (err) {
+        showAuthError(err.message);
+    } finally {
+        btn.disabled = false;
     }
 }
 
-function handleLogout() {
-    if (confirm("로그아웃 하시겠습니까?")) {
-        sessionStorage.removeItem("hub_logged_in");
+async function handleLogout() {
+    if (!(await askConfirm("Sign out of the hub?", "Sign out"))) return;
+    try {
+        await authApi("logout");
         location.reload();
+    } catch (err) {
+        notify(err.message, "error");
     }
+}
+
+// 하드웨어 설정 화면의 계정 관리
+async function loadAccounts(action = "members", body = {}) {
+    try {
+        const data = await authApi(action, body);
+        document.getElementById("acct-code").textContent = data.code;
+        const list = document.getElementById("acct-list");
+        list.innerHTML = "";
+        data.members.forEach(m => {
+            const row = document.createElement("div");
+            row.className = "acct-row";
+            const name = document.createElement("span");
+            name.textContent = m.id + (m.id === data.user ? " (you)" : "");
+            row.appendChild(name);
+            if (m.id !== data.user) {
+                const del = document.createElement("button");
+                del.className = "fluent-btn";
+                del.textContent = "Remove";
+                del.classList.add("danger");
+                del.onclick = async () => {
+                    if (await askConfirm(`Remove the account '${m.id}'? Devices signed in with it are signed out right away.`, "Remove", true)) loadAccounts("remove", { id: m.id });
+                };
+                row.appendChild(del);
+            }
+            list.appendChild(row);
+        });
+    } catch (err) {
+        addLog(err.message, "error");
+    }
+}
+
+async function renewJoinCode() {
+    if (await askConfirm("Make a new join code? The current code will stop working.", "New code")) loadAccounts("new-code");
 }
 
 // =====================================================================
@@ -142,13 +243,18 @@ function switchView(viewName) {
     const activeNav = document.querySelector(`.nav-item[data-view="${viewName}"]`);
     if (activeNav) activeNav.classList.add('active');
 
+    avDetail.onView(viewName);
+    if (viewName !== 'overview' && presetEditMode) togglePresetEdit(false);
     if (viewName === 'overview') renderMacros();
     if (viewName === 'scheduler') renderSchedules();
-    if (viewName === 'audio') { renderBankTabs(); renderFaders(); }
+    // 믹서 탭을 볼 때만 콘솔을 띄운다 (안 볼 때 미터 스트림과 연결을 남기지 않게)
+    const mixerFrame = document.getElementById("mixer-frame");
+    if (mixerFrame) mixerFrame.innerHTML = viewName === 'audio' ? '<iframe src="mixer.html?embed=1" title="Mixer console"></iframe>' : "";
     if (viewName === 'ptz') { renderPTZCamTabs(); renderPTZPresets(); }
     if (viewName === 'switcher') renderSwitcherChannels();
     if (viewName === 'lighting') renderLightingCues();
     if (viewName === 'deck') renderDeckEditor();
+    if (viewName === 'settings') loadAccounts();
 }
 
 function goToHome(e) {
@@ -159,29 +265,43 @@ function goToHome(e) {
 // =====================================================================
 // 3. 씬 매크로 관리 및 실행
 // =====================================================================
+let presetEditMode = false;
+
+function togglePresetEdit(force) {
+    presetEditMode = typeof force === "boolean" ? force : !presetEditMode;
+    const btn = document.getElementById("preset-edit-btn");
+    if (btn) {
+        btn.classList.toggle("active", presetEditMode);
+        btn.textContent = presetEditMode ? "Done" : "Edit";
+    }
+    renderMacros();
+}
+
 function renderMacros() {
     const container = document.getElementById("macro-container");
     if (!container) return;
     container.innerHTML = "";
+    container.classList.toggle("editing", presetEditMode);
+    container.classList.toggle("empty", macros.length === 0);
 
     macros.forEach((m, idx) => {
         const card = document.createElement("div");
         card.className = "macro-card" + (idx === hubStatus.active_macro_idx ? " is-active" : "");
-        card.onclick = () => runMacro(idx);
+        card.onclick = (e) => presetEditMode ? openMacroEdit(e, idx) : runMacro(idx);
         card.innerHTML = `
             <div class="macro-actions">
-                <button class="btn-card-act" onclick="openMacroEdit(event, ${idx})">✎</button>
-                <button class="btn-card-act" style="color:var(--accent-red);" onclick="deleteMacro(event, ${idx})">✕</button>
+                <button class="btn-card-act" onclick="openMacroEdit(event, ${idx})" title="Edit">✎ Edit</button>
+                <button class="btn-card-act" style="color:var(--accent-red);" onclick="deleteMacro(event, ${idx})" title="Delete">✕</button>
             </div>
-            <div class="title">${m.name}</div>
-            <div class="desc">${m.desc || ""}</div>
+            <div class="title">${escHtml(m.name)}</div>
+            <div class="desc">${escHtml(m.desc || "")}</div>
         `;
         container.appendChild(card);
     });
 
     const addCard = document.createElement("div");
     addCard.className = "add-card";
-    addCard.innerHTML = `<div>+ 씬 매크로 추가</div><div style="font-size:11px; font-weight:normal; margin-top:4px;">(새 원클릭 프리셋)</div>`;
+    addCard.innerHTML = `<div>+ New preset</div><small>One tap runs audio, cameras, video and lights together</small>`;
     addCard.onclick = () => openNewMacroModal();
     container.appendChild(addCard);
 }
@@ -205,7 +325,7 @@ function runMacro(idx) {
 
 function openNewMacroModal() {
     editMacroIndex = null;
-    document.getElementById("macro-modal-title").textContent = "새 원클릭 씬 매크로 추가";
+    document.getElementById("macro-modal-title").textContent = "New preset";
     document.getElementById("m-edit-title").value = "";
     document.getElementById("m-edit-desc").value = "";
     document.getElementById("m-edit-power").value = "";
@@ -225,7 +345,7 @@ function openMacroEdit(e, idx) {
     e.stopPropagation();
     editMacroIndex = idx;
     const m = macros[idx];
-    document.getElementById("macro-modal-title").textContent = `씬 매크로 수정 (#${idx+1})`;
+    document.getElementById("macro-modal-title").textContent = `Edit preset #${idx+1}`;
     document.getElementById("m-edit-title").value = m.name || "";
     document.getElementById("m-edit-desc").value = m.desc || "";
     document.getElementById("m-edit-power").value = (m.power !== undefined && m.power !== null) ? m.power : "";
@@ -241,9 +361,9 @@ function openMacroEdit(e, idx) {
     openModal("macro-edit");
 }
 
-function deleteMacro(e, idx) {
+async function deleteMacro(e, idx) {
     e.stopPropagation();
-    if (!confirm(`'${macros[idx].name}' 매크로를 삭제하시겠습니까?`)) return;
+    if (!(await askConfirm(`Delete the preset '${macros[idx].name}'?`, "Delete", true))) return;
     macros.splice(idx, 1);
     syncHubData();
     renderMacros();
@@ -252,7 +372,7 @@ function deleteMacro(e, idx) {
 
 function saveMacroEdit() {
     const title = document.getElementById("m-edit-title").value.trim();
-    if (!title) return alert("버튼 명칭을 입력해 주세요.");
+    if (!title) return notify("Give the preset a name.", "warn");
 
     const pwrVal = document.getElementById("m-edit-power").value;
     const snapVal = document.getElementById("m-edit-snap").value;
@@ -304,7 +424,7 @@ function renderSchedules() {
     tbody.innerHTML = "";
 
     if (schedules.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 24px; color: var(--text-muted);">등록된 스케줄이 없습니다. 우측 상단의 버튼을 눌러 추가하세요.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 24px; color: var(--text-muted);">No schedules yet. Press “+ New schedule” to add one.</td></tr>`;
         return;
     }
 
@@ -312,19 +432,19 @@ function renderSchedules() {
         const tr = document.createElement("tr");
         tr.style.borderBottom = "1px solid var(--border)";
         const dayBadges = (item.days || []).map(d => `<span style="display:inline-block; padding: 2px 6px; background: rgba(0,120,212,0.2); border-radius: 4px; font-size: 11px; margin-right: 2px;">${DAY_NAMES[d]}</span>`).join("");
-        const macroName = macros[item.macro_idx] ? macros[item.macro_idx].name : "(삭제된 매크로)";
+        const macroName = macros[item.macro_idx] ? macros[item.macro_idx].name : "(deleted preset)";
 
         tr.innerHTML = `
             <td style="padding: 12px 16px;">
                 <input type="checkbox" ${item.enabled ? "checked" : ""} onchange="toggleScheduleEnable(${idx}, this.checked)">
             </td>
-            <td style="padding: 12px 16px; font-weight: bold;">${item.name}</td>
-            <td style="padding: 12px 16px;">${dayBadges || "요일 없음"}</td>
+            <td style="padding: 12px 16px; font-weight: bold;">${escHtml(item.name)}</td>
+            <td style="padding: 12px 16px;">${dayBadges || "No days"}</td>
             <td style="padding: 12px 16px; color: var(--accent-orange); font-weight: bold;">${item.time}</td>
-            <td style="padding: 12px 16px;">${macroName}</td>
+            <td style="padding: 12px 16px;">${escHtml(macroName)}</td>
             <td style="padding: 12px 16px; text-align: right;">
-                <button class="btn-card-act" onclick="openEditSchedule(${idx})">✎</button>
-                <button class="btn-card-act" style="color:var(--accent-red);" onclick="deleteSchedule(${idx})">✕</button>
+                <button class="btn-card-act" onclick="openEditSchedule(${idx})" title="Edit">✎ Edit</button>
+                <button class="btn-card-act" style="color:var(--accent-red);" onclick="deleteSchedule(${idx})" title="Delete">✕</button>
             </td>
         `;
         tbody.appendChild(tr);
@@ -333,7 +453,7 @@ function renderSchedules() {
 
 function openNewScheduleModal() {
     editScheduleIdx = null;
-    document.getElementById("sched-modal-title").textContent = "새 스케줄 등록";
+    document.getElementById("sched-modal-title").textContent = "New schedule";
     document.getElementById("sched-name").value = "";
     document.getElementById("sched-time").value = "09:00";
     document.querySelectorAll(".day-btn").forEach(b => b.classList.remove("active"));
@@ -357,7 +477,7 @@ function populateScheduleMacroSelect(selectedIdx = 0) {
 function openEditSchedule(idx) {
     editScheduleIdx = idx;
     const item = schedules[idx];
-    document.getElementById("sched-modal-title").textContent = "스케줄 수정";
+    document.getElementById("sched-modal-title").textContent = "Edit schedule";
     document.getElementById("sched-name").value = item.name;
     document.getElementById("sched-time").value = item.time;
 
@@ -381,8 +501,8 @@ function saveScheduleItem() {
         days.push(parseInt(b.dataset.day));
     });
 
-    if (!name || !time) return alert("명칭과 시간을 정확히 입력해 주세요.");
-    if (days.length === 0) return alert("최소 1개 이상의 요일을 선택해야 합니다.");
+    if (!name || !time) return notify("Enter a name and a time.", "warn");
+    if (days.length === 0) return notify("Pick at least one day.", "warn");
 
     const schedData = {
         name: name,
@@ -405,8 +525,8 @@ function toggleScheduleEnable(idx, isEnabled) {
     syncSchedulerData();
 }
 
-function deleteSchedule(idx) {
-    if (!confirm("이 스케줄을 삭제하시겠습니까?")) return;
+async function deleteSchedule(idx) {
+    if (!(await askConfirm(`Delete the schedule '${schedules[idx].name}'?`, "Delete", true))) return;
     schedules.splice(idx, 1);
     syncSchedulerData();
     renderSchedules();
@@ -428,77 +548,8 @@ document.addEventListener("click", (e) => {
 });
 
 // =====================================================================
-// 5. 동적 콘솔 뱅크 및 페이더 렌더러
+// 5. 콘솔 상태 및 스냅샷 (채널 스트립은 mixer.html)
 // =====================================================================
-function renderBankTabs() {
-    const tabContainer = document.querySelector("#view-audio .bank-tabs");
-    if (!tabContainer) return;
-    tabContainer.innerHTML = "";
-
-    if (!currentConsoleBanks || currentConsoleBanks.length === 0) return;
-
-    const validIds = currentConsoleBanks.map(b => b.id);
-    if (!validIds.includes(currentBank)) {
-        currentBank = currentConsoleBanks[0].id;
-    }
-
-    currentConsoleBanks.forEach(b => {
-        const btn = document.createElement("button");
-        btn.className = `bank-btn ${b.id === currentBank ? "active" : ""}`;
-        btn.textContent = b.name;
-        btn.onclick = () => {
-            currentBank = b.id;
-            renderBankTabs();
-            renderFaders();
-        };
-        tabContainer.appendChild(btn);
-    });
-}
-
-function renderFaders() {
-    const rack = document.getElementById("fader-rack");
-    if (!rack) return;
-    rack.innerHTML = "";
-
-    if (!currentConsoleBanks || currentConsoleBanks.length === 0) return;
-
-    const activeBank = currentConsoleBanks.find(b => b.id === currentBank) || currentConsoleBanks[0];
-    const channels = activeBank.channels || [];
-
-    rack.style.gridTemplateColumns = `repeat(${Math.max(8, channels.length)}, minmax(75px, 1fr))`;
-
-    channels.forEach(item => {
-        const strip = document.createElement("div");
-        strip.className = "strip";
-        strip.innerHTML = `
-            <div class="strip-name">${item.name}</div>
-            <button class="btn-mute" data-mute-target="${item.id}" onclick="toggleMuteVal('${item.id}', this)">MUTE</button>
-            <div class="fader-box">
-                <input type="range" class="slider" data-target="${item.id}" min="0.0" max="1.0" step="0.005" value="0.75"
-                       oninput="setFaderVal('${item.id}', this.value)">
-            </div>
-        `;
-        rack.appendChild(strip);
-    });
-}
-
-// 콘솔 피드백 상태 (target -> 값). 뱅크를 바꿔도 마지막 값을 다시 그린다.
-const mixerState = {};
-
-function applyMixerState(onlyType, onlyTarget) {
-    Object.entries(mixerState).forEach(([key, value]) => {
-        const [type, target] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-        if (onlyTarget && (type !== onlyType || target !== onlyTarget)) return;
-        if (type === "fader") {
-            const el = document.querySelector(`.slider[data-target="${target}"]`);
-            if (el && document.activeElement !== el) el.value = value;  // 사용자가 잡고 있는 페이더는 건드리지 않음
-        } else {
-            const btn = document.querySelector(`.btn-mute[data-mute-target="${target}"]`);
-            if (btn) btn.classList.toggle("active", Number(value) === 1);
-        }
-    });
-}
-
 function updateConsoleStatus(connected, model) {
     const el = document.getElementById("console-status");
     if (!el) return;
@@ -517,19 +568,6 @@ function loadSnapshot() {
 function navRecall(dir) {
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "recall", action: dir }));
-    }
-}
-
-function setFaderVal(target, val) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "fader", target: target, value: parseFloat(val) }));
-    }
-}
-
-function toggleMuteVal(target, btn) {
-    const isMuted = btn.classList.toggle("active");
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "mute", target: target, value: isMuted ? 1 : 0 }));
     }
 }
 
@@ -574,8 +612,8 @@ function renderDeckEditor() {
             ${used && item.icon && !(/\p{Extended_Pictographic}/u.test(item.icon) && [...item.icon].length <= 4)
                 ? `<span class="slot-tag">${escHtml(item.icon)}</span>`
                 : `<span class="slot-icon" style="font-size: 26px; margin-bottom: 4px;">${escHtml(used ? (item.icon || '') : '＋')}</span>`}
-            <span class="slot-title" style="font-size: 12px; font-weight: bold;">${escHtml(used ? (item.title || '미지정') : '빈 슬롯')}</span>
-            ${hold ? '<span style="font-size:10px;color:var(--accent-red);margin-top:2px;">길게 누르기</span>' : ''}
+            <span class="slot-title slot-used-title">${escHtml(used ? (item.title || 'Untitled') : 'Empty')}</span>
+            ${hold ? '<span class="slot-hold-tag">Hold</span>' : ''}
         `;
         slotEl.onclick = () => selectSlotForEdit(slot);
         grid.appendChild(slotEl);
@@ -606,12 +644,12 @@ function addNewDeckPage() {
     syncHubData();
 }
 
-function deleteCurrentDeckPage() {
+async function deleteCurrentDeckPage() {
     if (deckPages.length <= 1) {
-        alert("최소 1개의 기본 페이지는 유지되어야 합니다.");
+        notify("The panel needs at least one page.", "warn");
         return;
     }
-    if (!confirm(`현재 페이지 (Page ${currentEditorPage + 1})를 삭제하시겠습니까?`)) return;
+    if (!(await askConfirm(`Delete page ${currentEditorPage + 1}?`, "Delete", true))) return;
 
     deckPages.splice(currentEditorPage, 1);
     if (currentEditorPage > 0) currentEditorPage--;
@@ -632,7 +670,7 @@ function loadSlotForm(idx) {
     configPanel.style.display = "block";
 
     const item = deckPages[currentEditorPage][idx] || { title: "", icon: "", macro_idx: -1 };
-    document.getElementById("selected-slot-title").textContent = `[Page ${currentEditorPage + 1}] 슬롯 #${idx + 1} 설정`;
+    document.getElementById("selected-slot-title").textContent = `Page ${currentEditorPage + 1} · Slot ${idx + 1}`;
     document.getElementById("slot-input-title").value = item.title || "";
     document.getElementById("slot-input-icon").value = item.icon || "";
     const holdSel = document.getElementById("slot-input-hold");
@@ -640,11 +678,11 @@ function loadSlotForm(idx) {
 
     const sel = document.getElementById("slot-input-action");
     if (sel) {
-        sel.innerHTML = `<option value="-1">[미사용 / 비움]</option>`;
+        sel.innerHTML = `<option value="-1">(empty)</option>`;
         macros.forEach((m, mIdx) => {
             const opt = document.createElement("option");
             opt.value = mIdx;
-            opt.textContent = `매크로 #${mIdx + 1}: ${m.name}`;
+            opt.textContent = `#${mIdx + 1} ${m.name}`;
             if (item.macro_idx === mIdx) opt.selected = true;
             sel.appendChild(opt);
         });
@@ -671,7 +709,7 @@ function updateSlotPreview() {
 
 function saveDeckLayoutToServer() {
     syncHubData();
-    alert("터치패널로 페이지 레이아웃이 전송되었습니다!");
+    notify("Layout sent to the touch panel.", "ok");
 }
 
 // =====================================================================
@@ -715,6 +753,7 @@ function renderPTZCamTabs() {
 
 function selectPTZCam(camNum) {
     activePTZCam = parseInt(camNum);
+    _showPTZCheck("");
     renderPTZCamTabs();
     renderPTZPresets();
 }
@@ -728,11 +767,12 @@ function updatePTZCamConfigPanel() {
     const ipInput = document.getElementById("ptz-target-ip");
     const portInput = document.getElementById("ptz-target-port");
 
-    if (label) label.textContent = `CAM ${activePTZCam} 설정`;
+    if (label) label.textContent = `CAM ${activePTZCam}`;
     if (nameInput) nameInput.value = camData.name || `CAM ${activePTZCam}`;
     if (ipInput) ipInput.value = camData.ip || "";
     if (portInput) portInput.value = camData.port || 52381;
     const protoSel = document.getElementById("ptz-target-proto");
+    avDetail.onCamShown();
     if (protoSel) protoSel.value = camData.proto || "raw";
 }
 
@@ -757,6 +797,59 @@ function savePTZCamConfig() {
     }
 }
 
+// 연결 확인: 읽기 전용 질의로 맞는 포트/전송 방식을 찾아 입력 칸에 채운다 (저장은 사용자가 누름)
+let ptzCheckTimer = null;
+
+function _showPTZCheck(text, color) {
+    const el = document.getElementById("ptz-check-result");
+    if (!el) return;
+    el.style.display = text ? "block" : "none";
+    el.style.color = color || "var(--text-muted)";
+    el.textContent = text;
+}
+
+function _endPTZCheck() {
+    clearTimeout(ptzCheckTimer);
+    const btn = document.getElementById("ptz-check-btn");
+    if (btn) btn.disabled = false;
+}
+
+function checkPTZCam() {
+    const ip = document.getElementById("ptz-target-ip").value.trim();
+    if (!ip) return _showPTZCheck("Enter the camera IP first.", "var(--accent-orange)");
+    if (!ws || ws.readyState !== WebSocket.OPEN) return _showPTZCheck("Not connected to the hub.", "var(--accent-red)");
+    document.getElementById("ptz-check-btn").disabled = true;
+    _showPTZCheck(`Checking ${ip}…`);
+    ws.send(JSON.stringify({
+        type: "ptz_check", cam: activePTZCam, ip,
+        port: document.getElementById("ptz-target-port").value,
+        proto: document.getElementById("ptz-target-proto").value
+    }));
+    clearTimeout(ptzCheckTimer);
+    ptzCheckTimer = setTimeout(() => {
+        _endPTZCheck();
+        _showPTZCheck("The hub didn't answer. Try again.", "var(--accent-red)");
+    }, 10000);
+}
+
+function renderPTZCheckResult(data) {
+    _endPTZCheck();
+    // 확인하는 사이 다른 카메라로 바꿨거나 IP 를 고쳤으면 엉뚱한 칸에 채우지 않는다
+    if (data.cam !== activePTZCam || data.ip !== document.getElementById("ptz-target-ip").value.trim()) {
+        return _showPTZCheck("The camera or IP changed while checking. Press Test again.", "var(--accent-orange)");
+    }
+    if (!data.ok) return _showPTZCheck(data.message, "var(--accent-orange)");
+
+    const portInput = document.getElementById("ptz-target-port");
+    const protoSel = document.getElementById("ptz-target-proto");
+    portInput.value = data.port;
+    protoSel.value = data.proto;
+    const saved = (currentServerConfig.PTZ_CAMERAS || {})[String(activePTZCam)] || {};
+    const same = saved.ip === data.ip && Number(saved.port) === data.port && (saved.proto || "raw") === data.proto;
+    if (!same) { _flashInput(portInput); _flashInput(protoSel); }
+    _showPTZCheck(`✔ ${data.message}${same ? "" : " Press Save camera to keep it."}`, "var(--accent-green)");
+}
+
 function addNewPTZCam() {
     if (!currentServerConfig.PTZ_CAMERAS) currentServerConfig.PTZ_CAMERAS = {};
     const camKeys = Object.keys(currentServerConfig.PTZ_CAMERAS).map(k => parseInt(k));
@@ -773,11 +866,11 @@ function addNewPTZCam() {
     renderPTZPresets();
 }
 
-function removeActivePTZCam() {
+async function removeActivePTZCam() {
     if (!currentServerConfig.PTZ_CAMERAS) return;
     const camKeys = Object.keys(currentServerConfig.PTZ_CAMERAS);
-    if (camKeys.length <= 1) return alert("최소 1대의 카메라는 유지되어야 합니다.");
-    if (!confirm(`CAMERA ${activePTZCam}을(를) 삭제하시겠습니까?`)) return;
+    if (camKeys.length <= 1) return notify("Keep at least one camera.", "warn");
+    if (!(await askConfirm(`Remove CAM ${activePTZCam}? Its connection settings are deleted.`, "Remove", true))) return;
 
     delete currentServerConfig.PTZ_CAMERAS[String(activePTZCam)];
     activePTZCam = parseInt(Object.keys(currentServerConfig.PTZ_CAMERAS)[0]);
@@ -795,21 +888,14 @@ function renderPTZPresets() {
     for (let i = 1; i <= 16; i++) {
         const btn = document.createElement("button");
         const isActive = (i === activePreset);
-        btn.className = "fluent-btn";
-        btn.style.cssText = `
-            height: 48px; font-size: 13px; font-weight: bold; 
-            display: flex; flex-direction: column; align-items: center; justify-content: center;
-            background: ${isActive ? "var(--accent-orange)" : "var(--bg-surface)"};
-            color: ${isActive ? "#000" : "var(--text-main)"};
-            border: 1px solid ${isActive ? "var(--accent-orange)" : "var(--border)"};
-            cursor: pointer;
-        `;
-        btn.innerHTML = `<span>P${i}</span><span style="font-size: 10px; opacity: 0.7;">프리셋 ${i}</span>`;
+        const presetName = (((currentServerConfig.PTZ_CAMERAS || {})[String(activePTZCam)] || {}).preset_names || {})[i];
+        btn.className = "fluent-btn ptz-preset-btn" + (isActive ? " active" : "") + (presetName ? " named" : "");
+        btn.innerHTML = `<span>P${i}</span><small>${escHtml(presetName || `Preset ${i}`)}</small>`;
         const storeMode = document.getElementById("ptz-store-mode")?.checked;
         if (storeMode) btn.classList.add("ptz-preset-store");
-        btn.onclick = () => {
+        btn.onclick = async () => {
             if (storeMode) {
-                if (!confirm(`CAM ${activePTZCam}의 현재 위치를 프리셋 ${i}번에 덮어쓸까요?`)) return;
+                if (!(await askConfirm(`Save CAM ${activePTZCam}'s current position as preset ${i}? This overwrites it.`, "Save"))) return;
                 if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ptz_store", cam: activePTZCam, preset: i }));
                 document.getElementById("ptz-store-mode").checked = false;
                 renderPTZPresets();
@@ -828,7 +914,7 @@ function renderPTZPresets() {
 // =====================================================================
 // 8. 비디오 스위처 카탈로그, 동적 채널 렌더링 및 하드웨어 설정
 // =====================================================================
-const SWITCHER_STATUS_LABELS = { verified: "✓ 실기 검증", protocol: "프로토콜 시험", planned: "준비 중" };
+const SWITCHER_STATUS_LABELS = { verified: "✓ tested on hardware", protocol: "protocol tested", planned: "coming soon" };
 
 function renderSwitcherCatalogSelect(catalog, selectedModel) {
     const sel = document.getElementById("cfg-switcher-model");
@@ -837,7 +923,7 @@ function renderSwitcherCatalogSelect(catalog, selectedModel) {
 
     const groups = {};
     for (const [key, item] of Object.entries(catalog)) {
-        const brand = item.brand || "기타";
+        const brand = item.brand || "Other";
         if (!groups[brand]) groups[brand] = [];
         groups[brand].push({ key, ...item });
     }
@@ -849,8 +935,8 @@ function renderSwitcherCatalogSelect(catalog, selectedModel) {
             const opt = document.createElement("option");
             opt.value = it.key;
             const label = SWITCHER_STATUS_LABELS[it.status] || "";
-            opt.textContent = `${it.name} (${it.channels}채널)` + (label ? `  · ${label}` : "");
-            // 준비 중 기종은 고를 수 없다 (이미 저장된 값이면 그대로 보여 줌)
+            opt.textContent = `${it.name} (${it.channels} inputs)` + (label ? `  · ${label}` : "");
+            // coming-soon models can't be picked (a value that is already saved still shows)
             if (it.status === "planned") {
                 opt.className = "opt-unsupported";
                 if (it.key !== selectedModel) opt.disabled = true;
@@ -871,7 +957,7 @@ function renderSwitcherChannels() {
     const info = switcherCatalog[modelKey] || { name: "Blackmagic ATEM Mini", channels: 4 };
 
     if (nameLabel) {
-        nameLabel.textContent = `현재 기종: ${info.name} (${info.channels}채널)`;
+        nameLabel.textContent = `${info.name} (${info.channels} inputs)`;
     }
 
     grid.innerHTML = "";
@@ -879,7 +965,7 @@ function renderSwitcherChannels() {
         const btn = document.createElement("button");
         btn.className = "switcher-btn" + (ch === currentActiveSwitcherChannel ? " active" : "") + (ch === currentPreviewChannel ? " pvw" : "");
         btn.id = `btn-cam-${ch}`;
-        btn.innerHTML = `<div>CAM ${ch}</div><span class="badge">${ch === currentActiveSwitcherChannel ? "PGM · " : ch === currentPreviewChannel ? "PVW · " : ""}INPUT ${ch}</span>`;
+        btn.innerHTML = `<div>${escHtml(avDetail.switcherInputName(ch) || `CAM ${ch}`)}</div><span class="badge">${ch === currentActiveSwitcherChannel ? "PGM · " : ch === currentPreviewChannel ? "PVW · " : ""}INPUT ${ch}</span>`;
         btn.onclick = () => triggerSwitcherCut(ch);
         grid.appendChild(btn);
     }
@@ -911,14 +997,18 @@ function updateSwitcherStatus(isConnected) {
     const ind = document.getElementById("switcherStatusIndicator");
     if (!ind) return;
     if (isConnected) {
-        ind.textContent = "● 정상 연결됨";
+        ind.textContent = "● Connected";
         ind.style.borderColor = "var(--accent-green)";
         ind.style.color = "var(--accent-green)";
     } else {
-        ind.textContent = "● 연결 끊김 / 대기";
+        ind.textContent = "● Offline";
         ind.style.borderColor = "var(--accent-red)";
         ind.style.color = "var(--accent-red)";
     }
+}
+
+async function confirmPowerOff() {
+    if (await askConfirm("Turn everything OFF in sequence?", "All OFF", true)) sendPower(0, 0);
 }
 
 function sendPower(ch, state) {
@@ -938,8 +1028,8 @@ function onBrandChange() {
         opt.dataset.port = m.port;
         const ok = m.ok !== false && supportedConsoles.includes(m.id);
         const verified = verifiedConsoles.includes(m.id);
-        opt.textContent = !ok ? `${m.name}  (드라이버 준비 중)`
-            : verified ? `${m.name}  ✓ 실기 검증` : `${m.name}  · 프로토콜 시험`;
+        opt.textContent = !ok ? `${m.name}  (driver coming)`
+            : verified ? `${m.name}  ✓ tested on hardware` : `${m.name}  · protocol tested`;
         if (!ok) opt.className = "opt-unsupported";
         modelSelect.appendChild(opt);
     });
@@ -1009,11 +1099,11 @@ let discoveryDevices = [];
 let discoveryRunning = false;
 
 const DISC_TARGETS = [
-    { id: "audio", label: "음향 콘솔" },
-    { id: "switcher", label: "비디오 스위처" },
-    { id: "ptz", label: "PTZ 카메라" },
-    { id: "light", label: "조명 콘솔" },
-    { id: "power", label: "순차전원" }
+    { id: "audio", label: "Audio console" },
+    { id: "switcher", label: "Video switcher" },
+    { id: "ptz", label: "PTZ camera" },
+    { id: "light", label: "Lighting console" },
+    { id: "power", label: "Power sequencer" }
 ];
 
 function _escHtml(s) {
@@ -1034,13 +1124,13 @@ function openDiscovery(mode) {
 function startDiscovery() {
     const status = document.getElementById("disc-status");
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-        if (status) status.textContent = "서버와 연결되어 있지 않아요. 잠시 후 다시 시도해 주세요.";
+        if (status) status.textContent = "Not connected to the hub. Try again in a moment.";
         return;
     }
     discoveryRunning = true;
     const btn = document.getElementById("disc-rescan");
     if (btn) btn.disabled = true;
-    if (status) status.innerHTML = "⏳ 네트워크에서 장비를 찾는 중... (5~10초)";
+    if (status) status.innerHTML = "⏳ Scanning the network… (5–10 s)";
     document.getElementById("disc-list").innerHTML = "";
     ws.send(JSON.stringify({ type: "discover_devices" }));
 }
@@ -1054,18 +1144,18 @@ function renderDiscoveryResult(data) {
     if (!list) return;
 
     if (!data.ok) {
-        if (status) status.textContent = data.error || "검색에 실패했어요.";
+        if (status) status.textContent = data.error || "The scan failed.";
         return;
     }
     discoveryDevices = data.devices || [];
     const nets = (data.networks || []).join(", ");
-    if (status) status.innerHTML = `✔ ${discoveryDevices.length}대 발견 <span style="color: var(--text-muted); font-size: 11px;">(허브 주소: ${_escHtml(nets)}, ${data.seconds}초)</span>`;
-    addLog(`장비 찾기: ${discoveryDevices.length}대 발견`, "info");
+    if (status) status.innerHTML = `✔ Found ${discoveryDevices.length} <span style="color: var(--text-muted); font-size: 11px;">(hub: ${_escHtml(nets)}, ${data.seconds}s)</span>`;
+    addLog(`Find devices: ${discoveryDevices.length} found`, "info");
 
     if (!discoveryDevices.length) {
-        list.innerHTML = `<div class="disc-empty">찾은 장비가 없어요.<br>
-            · 장비 전원이 켜져 있는지, 허브와 같은 공유기/스위치에 랜선이 꽂혀 있는지 확인해 주세요.<br>
-            · 장비 화면의 네트워크 설정 메뉴에서 IP 를 직접 확인할 수도 있어요.</div>`;
+        list.innerHTML = `<div class="disc-empty">No devices found.<br>
+            · Check that the device is on and plugged into the same router or switch as the hub.<br>
+            · You can also read the IP from the device's own network settings menu.</div>`;
         return;
     }
 
@@ -1081,11 +1171,11 @@ function renderDiscoveryResult(data) {
             <div class="disc-kind">${_escHtml(d.kind_label || d.kind)}</div>
             <div class="disc-ip">${_escHtml(d.ip)}</div>
             <div class="disc-info">
-                <div>${_escHtml(title || "이름 모름")}${_escHtml(name)}</div>
-                <div class="via">찾은 방법: ${_escHtml(d.via)}${d.mac ? " · MAC " + _escHtml(d.mac) : ""}</div>
+                <div>${_escHtml(title || "Unknown")}${_escHtml(name)}</div>
+                <div class="via">via ${_escHtml(d.via)}${d.mac ? " · MAC " + _escHtml(d.mac) : ""}</div>
             </div>
             <select id="disc-target-${i}">${opts}</select>
-            <button class="fluent-btn primary" onclick="applyDiscovered(${i})">넣기</button>`;
+            <button class="fluent-btn primary" onclick="applyDiscovered(${i})">Use</button>`;
         list.appendChild(row);
     });
 }
@@ -1111,7 +1201,7 @@ function applyDiscovered(i) {
         if (ipInput) ipInput.value = d.ip;
         if (portInput && (d.ports || []).includes(52381)) portInput.value = 52381;
         _flashInput(ipInput);
-        addLog(`CAM ${activePTZCam} IP 에 ${d.ip} 입력됨 → '카메라 설정 저장'을 눌러 주세요`, "info");
+        addLog(`CAM ${activePTZCam} IP set to ${d.ip}. Press Save camera.`, "info");
         return;
     }
 
@@ -1137,7 +1227,7 @@ function applyDiscovered(i) {
     switchView("settings");
     _flashInput(input);
     const label = (DISC_TARGETS.find(t => t.id === target) || {}).label || "";
-    addLog(`${label} IP 에 ${d.ip} 입력됨 → '설정 저장 및 연결 적용'을 눌러 주세요`, "info");
+    addLog(`${label} IP set to ${d.ip}. Press Save & connect.`, "info");
 }
 
 // =====================================================================
@@ -1159,7 +1249,7 @@ function previewNL() {
     currentNLPlanId = null;
     const box = document.getElementById("nl-plan");
     box.style.display = "block";
-    box.innerHTML = `<div class="nl-meta">해석 중...</div>`;
+    box.innerHTML = `<div class="nl-meta">Reading your command…</div>`;
     ws.send(JSON.stringify({ type: "nl_preview", text: text }));
 }
 
@@ -1167,16 +1257,16 @@ function renderNLPlan(plan) {
     const box = document.getElementById("nl-plan");
     if (!box) return;
     currentNLPlanId = plan.plan_id || null;
-    const srcLabel = plan.source === "llm" ? "LLM 해석" : "규칙 해석";
-    let html = `<div class="nl-meta">"${escapeHtml(plan.text)}" · ${srcLabel} · 아직 장비에 보내지 않았어요</div>`;
+    const srcLabel = plan.source === "llm" ? "LLM" : "rules";
+    let html = `<div class="nl-meta">"${escapeHtml(plan.text)}" · ${srcLabel} · not sent yet</div>`;
     if (plan.steps && plan.steps.length) {
         html += `<ol>${plan.steps.map(s => `<li>${escapeHtml(s)}</li>`).join("")}</ol>`;
     }
     if (plan.clarify) html += `<div class="nl-clarify">❓ ${escapeHtml(plan.clarify)}</div>`;
     (plan.errors || []).forEach(e => { html += `<div class="nl-err">⚠ ${escapeHtml(e)}</div>`; });
     html += `<div class="nl-actions">`;
-    if (currentNLPlanId) html += `<button class="fluent-btn primary" onclick="executeNL()">실행</button>`;
-    html += `<button class="fluent-btn" onclick="cancelNL()">${currentNLPlanId ? "취소" : "닫기"}</button></div>`;
+    if (currentNLPlanId) html += `<button class="fluent-btn primary" onclick="executeNL()">Run</button>`;
+    html += `<button class="fluent-btn" onclick="cancelNL()">${currentNLPlanId ? "Cancel" : "Close"}</button></div>`;
     box.innerHTML = html;
 }
 
@@ -1185,20 +1275,20 @@ function executeNL() {
     ws.send(JSON.stringify({ type: "nl_execute", plan_id: currentNLPlanId }));
     currentNLPlanId = null;
     const btns = document.querySelector("#nl-plan .nl-actions");
-    if (btns) btns.innerHTML = `<span class="nl-meta">실행 중...</span>`;
+    if (btns) btns.innerHTML = `<span class="nl-meta">Running…</span>`;
 }
 
 function renderNLResult(res) {
     const btns = document.querySelector("#nl-plan .nl-actions");
     if (!btns) return;
     if (res.ok) {
-        btns.innerHTML = `<span class="nl-done">✔ ${res.executed.length}개 동작 실행 완료</span>
-            <button class="fluent-btn" onclick="cancelNL()">닫기</button>`;
+        btns.innerHTML = `<span class="nl-done">✔ Ran ${res.executed.length} action(s)</span>
+            <button class="fluent-btn" onclick="cancelNL()">Close</button>`;
         const input = document.getElementById("nl-input");
         if (input) input.value = "";
     } else {
         btns.innerHTML = `<span class="nl-err">⚠ ${escapeHtml(res.error)}</span>
-            <button class="fluent-btn" onclick="cancelNL()">닫기</button>`;
+            <button class="fluent-btn" onclick="cancelNL()">Close</button>`;
     }
 }
 
@@ -1208,7 +1298,7 @@ function cancelNL() {
     if (box) { box.style.display = "none"; box.innerHTML = ""; }
 }
 
-// 서버에 AVL_HUB_TOKEN 이 설정된 경우 원격 접속에 필요한 토큰
+// 로그인 대신 접속 토큰(AVL_HUB_TOKEN)을 쓰는 기기용
 // 최초 1회 ?token=XXXX 로 접속하면 이 기기에 저장된다
 function getHubToken() {
     const q = new URLSearchParams(window.location.search).get("token");
@@ -1221,14 +1311,8 @@ function buildWsUrl(host) {
     return `ws://${host}:8765/` + (t ? `?token=${encodeURIComponent(t)}` : "");
 }
 
-function handleAuthClose(e) {
-    if (e && e.code === 4401) {
-        const t = window.prompt("허브 접속 토큰을 입력하세요");
-        if (t) localStorage.setItem("hub_token", t.trim());
-    }
-}
-
 function connectWS() {
+    if (ws && ws.readyState <= WebSocket.OPEN) return;   // 이미 연결 중
     const wsHost = window.location.hostname || '127.0.0.1';
     ws = new WebSocket(buildWsUrl(wsHost));
 
@@ -1236,12 +1320,15 @@ function connectWS() {
         const act = document.getElementById("active-info");
         if (act) { act.textContent = "ACTIVE: CONNECTED"; act.style.color = "var(--accent-green)"; }
         setHubLink(true);
-        addLog("서버 연결됨", "info");
+        addLog("Connected to hub", "info");
+        avDetail.onOpen();
     };
 
     ws.onmessage = (e) => {
         try {
             const data = JSON.parse(e.data);
+
+            if (avDetail.onMessage(data)) return;
 
             if (data.type === "hub_sync" || data.type === "macro_list") {
                 if (data.macros && data.macros.length > 0) macros = data.macros;
@@ -1293,25 +1380,13 @@ function connectWS() {
                     renderSnapshotSelect(data.current_idx);
                 }
                 if (data.banks && data.banks.length > 0) {
-                    const bankIds = data.banks.map(b => b.id).join(",");
-                    const prevIds = (currentConsoleBanks || []).map(b => b.id).join(",");
                     currentConsoleBanks = data.banks;
-                    // 같은 콘솔의 재전송이면 보고 있던 뱅크 유지
-                    if (bankIds !== prevIds || !data.banks.find(b => b.id === currentBank)) currentBank = data.banks[0].id;
-                    renderBankTabs();
-                    renderFaders();
-                    applyMixerState();
                 }
                 if (typeof data.connected === "boolean") updateConsoleStatus(data.connected, data.model);
             }
-            else if (data.type === "fader" || data.type === "mute") {
-                // 콘솔 쪽에서 바뀐 값 (피드백)
-                mixerState[`${data.type}:${data.target}`] = data.value;
-                applyMixerState(data.type, data.target);
-            }
             else if (data.type === "status_update") {
                 if (data.current_idx != null) renderSnapshotSelect(data.current_idx);
-                if (data.current_name) addLog(`🎚 콘솔 스냅샷: ${data.current_name}`, "info");
+                if (data.current_name) addLog(`🎚 Snapshot: ${data.current_name}`, "info");
             }
             else if (data.type === "console_status") {
                 updateConsoleStatus(data.connected, data.model);
@@ -1325,6 +1400,9 @@ function connectWS() {
             else if (data.type === "discovery_result") {
                 renderDiscoveryResult(data);
             }
+            else if (data.type === "ptz_check_result") {
+                renderPTZCheckResult(data);
+            }
             else if (data.type === "sync_complete") {
                 closeModal("sync-loading");
             }
@@ -1332,7 +1410,7 @@ function connectWS() {
                 onDeviceStatus(data);
             }
             else if (data.type === "macro_state") {
-                if (data.state === "running") addLog(`▶ 실행: ${data.name}`, "info");
+                if (data.state === "running") addLog(`▶ Running: ${data.name}`, "info");
             }
             else if (data.type === "system" && data.log) {
                 addLog(data.log, data.level || "info");
@@ -1343,23 +1421,23 @@ function connectWS() {
     };
 
     ws.onclose = (e) => {
-        handleAuthClose(e);
         const act = document.getElementById("active-info");
         if (act) { act.textContent = "ACTIVE: RECONNECTING..."; act.style.color = "var(--accent-red)"; }
         setHubLink(false);
         updateSwitcherStatus(false);
-        setTimeout(connectWS, 2000);
+        // 로그아웃됐거나 계정이 지워졌으면 다시 로그인 창으로
+        if (e.code === 4401) checkLoginStatus();
+        else setTimeout(connectWS, 2000);
     };
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-    checkLoginStatus();
     onBrandChange();
     renderMacros();
     renderPTZCamTabs();
     renderPTZPresets();
     renderDeckEditor();
-    connectWS();
+    checkLoginStatus();
 });
 
 // =====================================================================
@@ -1376,7 +1454,7 @@ function setHubLink(isOnline) {
     const el = document.getElementById("hub-link");
     if (!el) return;
     el.className = "hub-chip " + (isOnline ? "ok" : "bad");
-    el.innerHTML = `<span class="dot"></span>${isOnline ? "서버 연결됨" : "서버 재연결 중"}`;
+    el.innerHTML = `<span class="dot"></span><span class="hub-link-text">${isOnline ? "Hub online" : "Reconnecting"}</span>`;
     if (!isOnline) {
         const chips = document.getElementById("hub-devices");
         if (chips) chips.innerHTML = "";
@@ -1387,7 +1465,7 @@ function onDeviceStatus(st) {
     const prevActive = hubStatus.active_macro_idx;
     hubStatus = st;
     const devs = st.devices || {};
-    const order = [["console", "음향"], ["switcher", "영상"], ["ptz", "카메라"], ["light", "조명"], ["power", "전원"]];
+    const order = [["console", "Audio"], ["switcher", "Video"], ["ptz", "Camera"], ["light", "Light"], ["power", "Power"]];
     const chips = document.getElementById("hub-devices");
     if (chips) {
         chips.innerHTML = order.map(([k, label]) => {
@@ -1396,12 +1474,12 @@ function onDeviceStatus(st) {
             const cls = d.ok === true ? "ok" : d.ok === false ? "bad" : "";
             let extra = ["console", "switcher", "ptz"].includes(k) && d.label ? ` <b>${escHtml(d.label)}</b>` : "";
             if (k === "switcher" && d.pgm) extra += ` <b class="pgm">PGM ${escHtml(d.pgm)}</b>`;
-            const title = d.ip ? `${label} ${d.ip} : ${d.ok === true ? "정상" : d.ok === false ? "응답 없음" : "확인 불가"}` : label;
+            const title = d.ip ? `${label} ${d.ip} : ${d.ok === true ? "OK" : d.ok === false ? "no response" : "unknown"}` : label;
             return `<span class="hub-chip ${cls}" title="${escHtml(title)}"><span class="dot"></span>${label}${extra}</span>`;
         }).join("");
     }
     const scene = document.getElementById("hub-scene");
-    if (scene) scene.innerHTML = `현재 씬 <b>${escHtml(st.active_macro_name || "-")}</b>`;
+    if (scene) scene.innerHTML = `Scene <b>${escHtml(st.active_macro_name || "-")}</b>`;
 
     const sw = devs.switcher || {};
     let swChanged = false;
@@ -1457,7 +1535,7 @@ function fillMacroEditorSelects() {
     const swSel = document.getElementById("m-edit-switcher");
     if (swSel) {
         const info = switcherCatalog[currentSwitcherConf.model] || { channels: 4 };
-        let html = `<option value="">(변경 안 함)</option>`;
+        let html = `<option value="">(no change)</option>`;
         for (let ch = 1; ch <= info.channels; ch++) html += `<option value="${ch}">INPUT ${ch}</option>`;
         swSel.innerHTML = html;
     }
@@ -1605,17 +1683,17 @@ function renderLightingCues() {
 
     grid.innerHTML = "";
     if (!lightingCues.length) {
-        grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); font-size: 13px; padding: 20px 0;">등록된 큐 버튼이 없습니다. 위에서 이름과 큐 번호를 넣고 추가하세요.</div>`;
+        grid.innerHTML = `<div class="empty-note">No cue buttons yet. Enter a name and cue number below, then press + Add cue button.</div>`;
         return;
     }
     lightingCues.forEach((c, i) => {
         const btn = document.createElement("button");
         btn.className = "switcher-btn light-cue-btn" + (Number(c.cue) === Number(currentLightCue) ? " current" : "");
         btn.style.position = "relative";
-        btn.innerHTML = `<span class="del" title="삭제">✕</span><div>${escHtml(c.name || "큐")}</div><span class="badge">CUE ${escHtml(c.cue)}</span>`;
-        btn.onclick = (e) => {
+        btn.innerHTML = `<span class="del" title="Delete">✕</span><div>${escHtml(c.name || "Cue")}</div><span class="badge">CUE ${escHtml(c.cue)}</span>`;
+        btn.onclick = async (e) => {
             if (e.target.classList.contains("del")) {
-                if (confirm(`'${c.name}' 큐 버튼을 삭제할까요?`)) { lightingCues.splice(i, 1); syncHubData(); renderLightingCues(); }
+                if (await askConfirm(`Delete the cue button '${c.name}'?`, "Delete", true)) { lightingCues.splice(i, 1); syncHubData(); renderLightingCues(); }
                 return;
             }
             fireLightCue(c.cue);
@@ -1638,11 +1716,60 @@ function fireManualCue() {
 function addLightingCue() {
     const name = document.getElementById("light-new-name").value.trim();
     const cue = document.getElementById("light-new-cue").value;
-    if (!name || cue === "") return alert("버튼 이름과 큐 번호를 입력해 주세요.");
+    if (!name || cue === "") return notify("Enter a button name and a cue number.", "warn");
     lightingCues.push({ name, cue: Number(cue) });
     lightingCues.sort((a, b) => a.cue - b.cue);
     document.getElementById("light-new-name").value = "";
     document.getElementById("light-new-cue").value = "";
     syncHubData();
     renderLightingCues();
+}
+
+
+// =====================================================================
+// In-app notices and confirm dialog (replace browser alert/confirm,
+// which block the page and look out of place on the touch screen)
+// =====================================================================
+function notify(text, level = "info") {
+    const box = document.getElementById("toast-box");
+    if (!box) { addLog(text, level === "error" ? "error" : "info"); return; }
+    const t = document.createElement("div");
+    t.className = `toast ${level}`;
+    t.textContent = text;
+    box.appendChild(t);
+    setTimeout(() => t.remove(), level === "error" ? 5000 : 2600);
+    while (box.children.length > 3) box.firstChild.remove();
+}
+
+let _askResolve = null;
+function askConfirm(text, okLabel = "OK", danger = false) {
+    const modal = document.getElementById("modal-ask");
+    if (!modal) return Promise.resolve(window.confirm(text));
+    if (_askResolve) _askResolve(false);
+    document.getElementById("ask-text").textContent = text;
+    const ok = document.getElementById("ask-ok");
+    const cancel = document.getElementById("ask-cancel");
+    ok.textContent = okLabel;
+    ok.classList.toggle("danger-fill", danger);
+    ok.classList.toggle("primary", !danger);
+    modal.classList.add("open");
+    return new Promise(resolve => {
+        const done = (v) => {
+            modal.classList.remove("open");
+            ok.onclick = cancel.onclick = modal.onclick = null;
+            document.removeEventListener("keydown", onKey);
+            _askResolve = null;
+            resolve(v);
+        };
+        const onKey = (e) => {
+            if (e.key === "Escape") done(false);
+            else if (e.key === "Enter") { e.preventDefault(); done(true); }
+        };
+        _askResolve = done;
+        ok.onclick = () => done(true);
+        cancel.onclick = () => done(false);
+        modal.onclick = (e) => { if (e.target === modal) done(false); };
+        document.addEventListener("keydown", onKey);
+        setTimeout(() => ok.focus(), 0);
+    });
 }

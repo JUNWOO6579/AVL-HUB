@@ -13,11 +13,11 @@ const SWIPE_PX = 70;
 const REPLY_TIMEOUT_MS = 5000; // 서버 응답(macro_state)이 없으면 실패 표시
 
 let deckPages = [[
-    { title: "전체 켜기", icon: "⚡", macro_idx: 0 },
-    { title: "발표/발언", icon: "🎙️", macro_idx: 1 },
-    { title: "공연/밴드", icon: "🎸", macro_idx: 2 },
-    { title: "휴식/BGM", icon: "🎵", macro_idx: 3 },
-    { title: "영상 상영", icon: "🎬", macro_idx: 4 }
+    { title: "All On", icon: "⚡", macro_idx: 0 },
+    { title: "Speech", icon: "🎙️", macro_idx: 1 },
+    { title: "Band", icon: "🎸", macro_idx: 2 },
+    { title: "Break", icon: "🎵", macro_idx: 3 },
+    { title: "Video", icon: "🎬", macro_idx: 4 }
 ]];
 let macros = [];
 let currentPage = 0;
@@ -78,11 +78,11 @@ function buildKey(item) {
     if (runningTimers[item.macro_idx]) key.classList.add("running");
 
     key.innerHTML = `
-        <span class="badge now">● 현재</span>
-        <span class="badge hold">길게 누르기</span>
+        <span class="badge now">● LIVE</span>
+        <span class="badge hold">HOLD</span>
         <span class="spinner"></span>
         ${icon ? (isEmoji(icon) ? `<div class="key-icon">${esc(icon)}</div>` : `<div class="key-tag">${esc(icon)}</div>`) : ""}
-        <div class="key-title">${esc(item.title || macro.name || "미지정")}</div>
+        <div class="key-title">${esc(item.title || macro.name || "Untitled")}</div>
         ${macro.desc ? `<div class="key-desc">${esc(macro.desc)}</div>` : ""}
         <div class="hold-bar"></div>
     `;
@@ -145,11 +145,11 @@ function toast(msg, kind = "") {
 // 상태바
 // ---------------------------------------------------------------------
 const CHIP_ORDER = [
-    ["console", "음향"],
-    ["switcher", "영상"],
-    ["ptz", "카메라"],
-    ["light", "조명"],
-    ["power", "전원"]
+    ["console", "Audio"],
+    ["switcher", "Video"],
+    ["ptz", "Camera"],
+    ["light", "Light"],
+    ["power", "Power"]
 ];
 
 function renderStatus(st) {
@@ -168,13 +168,13 @@ function renderStatus(st) {
         activeMacroIdx = st.active_macro_idx;
         refreshKeyStates();
     }
-    $("now-scene").innerHTML = `현재 <b>${esc(st.active_macro_name || "-")}</b>`;
+    $("now-scene").innerHTML = `Now <b>${esc(st.active_macro_name || "-")}</b>`;
 }
 
 function setOnline(v) {
     online = v;
     document.body.classList.toggle("offline", !v);
-    $("link-text").textContent = v ? "연결됨" : "서버 연결 끊김 · 재연결 중";
+    $("link-text").textContent = v ? "Online" : "Hub offline · reconnecting";
     if (!v) $("chips").innerHTML = "";
 }
 
@@ -236,7 +236,7 @@ function onPointerUp(e) {
     if (g.moved || g.fired) return;
 
     if (g.key.classList.contains("danger")) {
-        toast("이 버튼은 길게 눌러야 실행됩니다", "err");
+        toast("Press and hold this button to run it", "err");
         return;
     }
     fireKey(g.key);
@@ -252,7 +252,7 @@ function cancelKeyPress() {
 function fireKey(key) {
     const idx = Number(key.dataset.macroIdx);
     if (!online || !ws || ws.readyState !== WebSocket.OPEN) {
-        toast("서버에 연결되어 있지 않아 실행하지 못했습니다", "err");
+        toast("Not connected to the hub, nothing was sent", "err");
         flash(idx, "flash-err");
         return;
     }
@@ -266,7 +266,7 @@ function markRunning(idx) {
         delete runningTimers[idx];
         refreshKeyStates();
         flash(idx, "flash-err");
-        toast("응답 없음: 서버 로그를 확인하세요", "err");
+        toast("No response from the hub. Check the hub log.", "err");
     }, REPLY_TIMEOUT_MS);
     refreshKeyStates();
 }
@@ -283,11 +283,11 @@ function onMacroState(msg) {
     if (msg.state === "done") {
         activeMacroIdx = idx;
         flash(idx, "flash-ok");
-        toast(`✔ ${msg.name} 실행 완료`, "ok");
+        toast(`✔ ${msg.name} done`, "ok");
     } else {
         activeMacroIdx = idx;
         flash(idx, "flash-err");
-        toast(`✖ ${msg.name}: ${(msg.errors || []).join(", ") || "일부 실패"}`, "err");
+        toast(`✖ ${msg.name}: ${(msg.errors || []).join(", ") || "some steps failed"}`, "err");
     }
     refreshKeyStates();
 }
@@ -295,7 +295,7 @@ function onMacroState(msg) {
 // ---------------------------------------------------------------------
 // WebSocket
 // ---------------------------------------------------------------------
-// 서버에 AVL_HUB_TOKEN 이 설정된 경우 원격 접속에 필요한 토큰
+// 로그인 대신 접속 토큰(AVL_HUB_TOKEN)을 쓰는 기기용
 // 최초 1회 ?token=XXXX 로 접속하면 이 기기에 저장된다
 function getHubToken() {
     const q = new URLSearchParams(window.location.search).get("token");
@@ -306,13 +306,6 @@ function getHubToken() {
 function buildWsUrl(host) {
     const t = getHubToken();
     return `ws://${host}:8765/` + (t ? `?token=${encodeURIComponent(t)}` : "");
-}
-
-function handleAuthClose(e) {
-    if (e && e.code === 4401) {
-        const t = window.prompt("허브 접속 토큰을 입력하세요");
-        if (t) localStorage.setItem("hub_token", t.trim());
-    }
 }
 
 function connectPanelWS() {
@@ -344,8 +337,9 @@ function connectPanelWS() {
     };
 
     ws.onclose = (e) => {
-        handleAuthClose(e);
         setOnline(false);
+        // 로그인이 필요하면 로그인 화면으로 갔다가 돌아온다
+        if (e.code === 4401) { location.replace("index.html?next=panel.html"); return; }
         setTimeout(connectPanelWS, 2000);
     };
     ws.onerror = () => { try { ws.close(); } catch { } };

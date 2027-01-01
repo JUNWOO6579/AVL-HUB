@@ -17,16 +17,18 @@ from typing import Optional
 from . import osc
 from .base import UDPConsoleDriver, make_banks, parse_target
 from .oscparams import OSCParamMixin
-from .strip import Bool, Codec, Enum, Lin, Log, Text
+from .strip import Bool, Codec, Color, Enum, Lin, Log, Text
 
 _N = Codec()
+# 0~7: OFF RD GN YE BL MG CY WH, 8~15: 같은 색의 반전 표시
+X32_COLORS = ["", "red", "green", "yellow", "blue", "pink", "cyan", "white"] * 2
 X32_RATIOS = [1.1, 1.3, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0, 100.0]
 
 
 def _x32_param_map(headamp="/headamp/{n03}"):
     """X32 는 거의 모든 값이 0~1 정규화 float 이라 범위 변환(Codec)이 핵심."""
     m = {
-        "name": ("config/name", Text(), "s"), "color": ("config/color", _N, "i"),
+        "name": ("config/name", Text(), "s"), "color": ("config/color", Color(X32_COLORS), "i"),
         "gain": (headamp + "/gain", Lin(-12, 60), "f"), "phantom": (headamp + "/phantom", Bool(), "i"),
         "trim": ("preamp/trim", Lin(-18, 18), "f"), "invert": ("preamp/invert", Bool(), "i"),
         "hpf_on": ("preamp/hpon", Bool(), "i"), "hpf_freq": ("preamp/hpf", Log(20, 400), "f"),
@@ -111,6 +113,15 @@ class X32Driver(OSCParamMixin, UDPConsoleDriver):
             return False
         return super().param_applies(target, key)
 
+    def request_names(self, targets):
+        super().request_names(targets)
+        for t in targets:  # DCA / AUX IN 은 상세 파라미터가 없어 이름·페이더·뮤트만 따로 묻는다
+            p = self.path(t)
+            if p and not self.strip_prefix(t):
+                self._send(f"{p}/fader")
+                self._send(f"{p}/on")
+                self._send(f"{p.removesuffix('/mix')}/config/name")
+
     def set_meters(self, on: bool):
         loop = asyncio.get_running_loop()
         if on:
@@ -179,6 +190,10 @@ class X32Driver(OSCParamMixin, UDPConsoleDriver):
                 self.emit_fader(target, float(vals[0]))
             else:
                 self.emit_mute(target, int(vals[0]) == 0)
+            return False
+        m = re.match(r"^/(dca|auxin)/(\d+)/config/name$", addr)
+        if m:
+            self.emit_param(f"{'aux' if m.group(1) == 'auxin' else 'dca'}/{int(m.group(2))}", "name", str(vals[0]))
             return False
         if addr == "/-show/name":
             self.show_name = str(vals[0]) or self.show_name

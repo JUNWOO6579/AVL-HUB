@@ -354,23 +354,23 @@ def validate(intents, catalog):
     for it in intents:
         act = it.get("action")
         if act not in ALLOWED_ACTIONS:
-            errors.append(f"허용되지 않은 동작: {act}")
+            errors.append(f"Not allowed: {act}")
             continue
 
         if act == "run_macro":
             m = find_macro(str(it.get("macro", "")), catalog, cutoff=0.8)
             if not m:
-                errors.append(f"매크로를 찾을 수 없음: {it.get('macro')}")
+                errors.append(f"No such preset: {it.get('macro')}")
                 continue
-            steps.append({"label": f"매크로 실행: {m['name']}",
+            steps.append({"label": f"Run preset: {m['name']}",
                           "command": {"type": "master_macro_by_idx", "macro_idx": m["idx"]}})
 
         elif act in ("mute", "unmute"):
             t = normalize_target(it.get("target"), catalog)
             if not t:
-                errors.append(f"알 수 없는 채널: {it.get('target')}")
+                errors.append(f"Unknown channel: {it.get('target')}")
                 continue
-            steps.append({"label": f"{t} {'뮤트' if act == 'mute' else '뮤트 해제'}",
+            steps.append({"label": f"{'Mute' if act == 'mute' else 'Unmute'} {t}",
                           "command": {"type": "mute", "target": t, "value": 1 if act == "mute" else 0}})
 
         elif act == "fader":
@@ -380,24 +380,24 @@ def validate(intents, catalog):
             except (TypeError, ValueError):
                 lv = None
             if not t or lv is None or not (0 <= lv <= 100):
-                errors.append(f"페이더 값 확인 필요: {it.get('target')} {it.get('level')}")
+                errors.append(f"Check the fader value: {it.get('target')} {it.get('level')}")
                 continue
-            steps.append({"label": f"{t} 페이더 {lv:g}%",
+            steps.append({"label": f"{t} fader {lv:g}%",
                           "command": {"type": "fader", "target": t, "value": round(lv / 100.0, 4)}})
 
         elif act == "switcher":
             ch = _to_int(it.get("channel"))
             if ch is None or not (1 <= ch <= catalog["switcher_channels"]):
-                errors.append(f"스위처 입력 범위 밖: {it.get('channel')} (1~{catalog['switcher_channels']})")
+                errors.append(f"Switcher input out of range: {it.get('channel')} (1–{catalog['switcher_channels']})")
                 continue
-            steps.append({"label": f"스위처 입력 {ch}번으로 전환", "command": {"type": "switcher", "channel": ch}})
+            steps.append({"label": f"Switcher to input {ch}", "command": {"type": "switcher", "channel": ch}})
 
         elif act == "ptz":
             cam, pre = _to_int(it.get("cam")), _to_int(it.get("preset"))
             if cam not in catalog["cams"] or pre is None or not (1 <= pre <= 255):
-                errors.append(f"카메라/프리셋 확인 필요: 카메라 {it.get('cam')} 프리셋 {it.get('preset')}")
+                errors.append(f"Check camera/preset: camera {it.get('cam')} preset {it.get('preset')}")
                 continue
-            steps.append({"label": f"카메라 {cam} 프리셋 {pre}", "command": {"type": "ptz", "cam": cam, "preset": pre}})
+            steps.append({"label": f"Camera {cam} preset {pre}", "command": {"type": "ptz", "cam": cam, "preset": pre}})
 
         elif act == "lighting":
             try:
@@ -405,16 +405,16 @@ def validate(intents, catalog):
             except (TypeError, ValueError):
                 cue = -1
             if not (0 < cue < 10000):
-                errors.append(f"조명 큐 확인 필요: {it.get('cue')}")
+                errors.append(f"Check the lighting cue: {it.get('cue')}")
                 continue
-            steps.append({"label": f"조명 큐 {cue:g}", "command": {"type": "lighting", "cue": cue}})
+            steps.append({"label": f"Lighting cue {cue:g}", "command": {"type": "lighting", "cue": cue}})
 
         elif act == "recall":
             n = _to_int(it.get("snapshot"))
             if n is None or not (1 <= n <= 500):
-                errors.append(f"스냅샷 번호 확인 필요: {it.get('snapshot')}")
+                errors.append(f"Check the snapshot number: {it.get('snapshot')}")
                 continue
-            steps.append({"label": f"콘솔 스냅샷 {n}번 리콜",
+            steps.append({"label": f"Recall console snapshot {n}",
                           "command": {"type": "recall", "action": "direct", "num": n}})
     return steps, errors
 
@@ -428,7 +428,7 @@ def make_plan(text, catalog, config):
     text = "".join(ch for ch in (text or "") if ch.isprintable() or ch == " ").strip()[:300]
     plan = {"text": text, "source": "rule", "steps": [], "errors": [], "clarify": ""}
     if not text:
-        plan["errors"].append("명령이 비어 있음")
+        plan["errors"].append("The command is empty")
         return plan
 
     intents, unparsed = rule_parse(text, catalog)
@@ -440,12 +440,12 @@ def make_plan(text, catalog, config):
             plan["source"] = "llm"
             unparsed = []
         except Exception as e:
-            plan["errors"].append(f"LLM 호출 실패, 규칙 해석 결과만 사용: {e}")
+            plan["errors"].append(f"LLM call failed, using the rule parser only: {e}")
 
     plan["steps"], errs = validate(intents, catalog)
     plan["errors"].extend(errs)
     if unparsed:
-        plan["errors"].append("해석하지 못한 부분: " + ", ".join(unparsed))
+        plan["errors"].append("Couldn't understand: " + ", ".join(unparsed))
     if not plan["steps"] and not plan["errors"] and not plan["clarify"]:
-        plan["errors"].append("실행할 동작을 찾지 못함")
+        plan["errors"].append("Found nothing to run")
     return plan

@@ -1,5 +1,6 @@
 import socket
 import struct
+import threading
 
 try:
     import serial
@@ -19,6 +20,7 @@ class PTZController:
         self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp_sock.settimeout(1.0)
         self.ser = None
+        self.io_lock = threading.Lock()  # RS422 선을 세부 설정(ptz_detail)과 나눠 쓸 때
 
         if self.mode == "RS422":
             self.init_serial()
@@ -62,7 +64,8 @@ class PTZController:
                 self.init_serial()
             if self.ser and self.ser.is_open:
                 try:
-                    self.ser.write(bytes([0x80 + int(cam_num)]) + body)
+                    with self.io_lock:
+                        self.ser.write(bytes([0x80 + int(cam_num)]) + body)
                     print(f"[PTZ RS422] CAM {cam_num} {label}")
                 except Exception as e:
                     print(f"[PTZ RS422 ERR] {e}")
@@ -82,12 +85,18 @@ class PTZController:
         except Exception as e:
             print(f"[PTZ IP ERR] {e}")
 
+    @staticmethod
+    def _preset_byte(preset_num) -> int:
+        """화면 번호를 그대로 카메라 메모리 번호로 쓴다 (AVMatrix 조이스틱 컨트롤러와 같은 번호).
+        0번은 전원을 켤 때 자동으로 가는 위치인 기종이 있고, 0xFF 는 VISCA 끝 표시라 254 까지만 쓴다"""
+        return max(0, min(254, int(preset_num)))
+
     def send_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+        p_hex = self._preset_byte(preset_num)
         self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x02, p_hex, 0xFF]), cam_table, f"-> Preset {preset_num}")
 
     def store_preset(self, cam_num: int, preset_num: int, cam_table: dict):
-        p_hex = max(0, min(255, int(preset_num) - 1))
+        p_hex = self._preset_byte(preset_num)
         self._send(cam_num, bytes([0x01, 0x04, 0x3F, 0x01, p_hex, 0xFF]), cam_table, f"Preset {preset_num} 저장")
 
     _DIRS = {
@@ -98,6 +107,12 @@ class PTZController:
 
     def move(self, cam_num: int, direction: str, speed: int, cam_table: dict):
         xx, yy = self._DIRS.get(direction, (0x03, 0x03))
+        # 천장에 거꾸로 단 카메라 등: 카메라별로 좌우/상하 조작 방향을 뒤집는다 (01 <-> 02, 정지 03 은 그대로)
+        cam = cam_table.get(str(cam_num)) or {}
+        if cam.get("inv_pan") and xx != 0x03:
+            xx ^= 0x03
+        if cam.get("inv_tilt") and yy != 0x03:
+            yy ^= 0x03
         pan_sp = max(1, min(0x18, int(speed)))
         tilt_sp = max(1, min(0x14, int(speed)))
         self._send(cam_num, bytes([0x01, 0x06, 0x01, pan_sp, tilt_sp, xx, yy, 0xFF]), cam_table, f"move {direction} ({speed})")

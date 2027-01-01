@@ -2,6 +2,7 @@ import os
 import socket
 import time
 
+from atem_detail import AtemDetail
 from atem_protocol import ATEM_PORT, AtemClient
 
 # 지원 기종 메타데이터 정의
@@ -44,6 +45,7 @@ class AtemDriver(BaseSwitcherDriver):
         self.backend = os.environ.get("AVL_ATEM_BACKEND", "builtin").strip().lower()
         self.client = None      # 자체 구현
         self.switcher = None    # PyATEMMax (선택)
+        self.detail = None      # 세부 설정 (atem_detail.AtemDetail)
         self.ip = None
 
     def connect(self, ip: str, port: int = None) -> bool:
@@ -53,6 +55,8 @@ class AtemDriver(BaseSwitcherDriver):
         if self.backend == "pyatemmax":
             return self._connect_pyatemmax(ip)
         self.client = AtemClient(port or ATEM_PORT)
+        # 세부 설정은 같은 연결로 명령을 주고받는다 (받은 블록은 AtemClient 가 먼저 넘겨 줌)
+        self.detail = self.client.detail = AtemDetail(self.client._send_command)
         ok = self.client.connect(ip)
         if not ok:
             print(f"[ATEM] {ip} 핸드셰이크 대기 중 (백그라운드에서 계속 시도)", flush=True)
@@ -62,6 +66,7 @@ class AtemDriver(BaseSwitcherDriver):
         try:
             import PyATEMMax
             self.switcher = PyATEMMax.ATEMMax()
+            self.detail = AtemDetail.for_pyatemmax(self.switcher)
             self.switcher.connect(ip)
             for _ in range(30):
                 if self.switcher.connected:
@@ -100,6 +105,7 @@ class AtemDriver(BaseSwitcherDriver):
         return tuple(result)
 
     def disconnect(self):
+        self.detail = None
         if self.client:
             self.client.disconnect()
             self.client = None

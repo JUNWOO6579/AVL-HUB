@@ -1,6 +1,8 @@
 import socket
 import time
 
+from atem_detail import AtemDetail
+
 # 지원 기종 메타데이터 정의
 SUPPORTED_SWITCHERS = {
     # Blackmagic ATEM 라인업 (UDP 9910 바이너리)
@@ -39,6 +41,7 @@ class BaseSwitcherDriver:
 class AtemDriver(BaseSwitcherDriver):
     def __init__(self):
         self.switcher = None
+        self.detail = None  # 세부 설정 (atem_detail.AtemDetail)
         self.ip = None
 
     def connect(self, ip: str, port: int = None) -> bool:
@@ -50,6 +53,7 @@ class AtemDriver(BaseSwitcherDriver):
                 except Exception: pass
             
             self.switcher = PyATEMMax.ATEMMax()
+            self.detail = AtemDetail.for_pyatemmax(self.switcher)
             print(f"[ATEM] {ip} 접속 시도 중...", flush=True)
             self.switcher.connect(ip)
             

@@ -6,6 +6,7 @@
     <title>Master Hub & Production Control</title>
     <link rel="icon" type="image/png" href="logo.png">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="av_detail.css">
     <style>
         @keyframes spin {
             0% { transform: rotate(0deg); }
@@ -231,6 +232,15 @@
                     <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;" id="ptz-preset-grid"></div>
                 </div>
             </div>
+
+            <!-- 카메라 세부 설정 (av_detail.js) -->
+            <div class="avd-head">
+                <h3>세부 설정</h3>
+                <div class="bank-tabs" id="cam-detail-tabs"></div>
+                <button class="fluent-btn" id="cam-detail-reload" onclick="avDetail.reloadCam()">다시 읽기</button>
+            </div>
+            <div id="cam-detail-status" class="avd-status" role="status"></div>
+            <div id="cam-detail-body" class="avd-panel"></div>
         </div>
 
         <!-- 4. 비디오 스위처 제어 뷰 (단독 탭) -->
@@ -245,6 +255,11 @@
 
             <!-- 기종별 채널 수에 맞춰 동적으로 생성되는 컷 버튼 그리드 -->
             <div class="switcher-grid" id="switcherChannelGrid"></div>
+
+            <!-- 스위처 세부 설정 (av_detail.js) -->
+            <div class="avd-head"><h3>세부 설정</h3></div>
+            <div id="sw-detail-status" class="avd-status" role="status"></div>
+            <div id="sw-detail-body" class="avd-cards"></div>
         </div>
 
         <!-- 4-1. 조명 큐 제어 -->
@@ -575,5 +590,6 @@
     </div>
 
     <script src="app.js"></script>
+    <script src="av_detail.js"></script>
 </body>
 </html>

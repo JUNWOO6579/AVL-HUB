@@ -7,10 +7,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fake_devices import FakeAtem  # noqa: E402
 from atem_detail import fit_utf8  # noqa: E402
 
-try:
-    import PyATEMMax  # noqa: F401
-except ImportError:
-    PyATEMMax = None
 
 
 class NameTests(unittest.TestCase):
@@ -19,8 +15,8 @@ class NameTests(unittest.TestCase):
         self.assertEqual(fit_utf8("강단", 4), "강".encode() + b"\0")
 
 
-@unittest.skipUnless(PyATEMMax, "PyATEMMax 가 없어 건너뜀")
 class AtemTests(unittest.TestCase):
+    """기본(자체 구현) ATEM 연결로 세부 설정을 시험한다. PyATEMMax 는 필요 없다."""
     @classmethod
     def setUpClass(cls):
         from video_switcher import AtemDriver

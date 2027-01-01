@@ -1,7 +1,7 @@
 {
   "switcher": {
     "model": "atem_mini",
-    "ip": "192.168.219.10",
+    "ip": "",
     "enabled": true
   },
   "macros": [
@@ -20,7 +20,7 @@
     },
     {
       "name": "스피치",
-      "desc": "강단 마이크 오픈 / 타이트 샷",
+      "desc": "발표자 마이크 오픈 / 타이트 샷",
       "power": null,
       "snap": 2,
       "unmutes": [
@@ -171,11 +171,7 @@
   ],
   "console_options": {
     "WING": {
-      "snapshot_names": [
-        "260903 SNAP",
-        "260903 SNAP3",
-        "260903 SNAP2"
-      ]
+      "snapshot_names": []
     },
     "SQ": {
       "midi_channel": 1
@@ -202,7 +198,7 @@
     }
   },
   "aliases": {
-    "강단 마이크": "ch/1",
+    "발표자 마이크": "ch/1",
     "보컬": "ch/3",
     "PC 오디오": "aux/1"
   }

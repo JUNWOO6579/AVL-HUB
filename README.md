@@ -44,6 +44,17 @@
 
 장비가 다른 대역(예: 192.168.0.x vs 192.168.219.x)에 있으면 대부분 보이지 않습니다.
 
+## ATEM 스위처 통신
+
+ATEM 은 자체 구현(`atem_protocol.py`)으로 통신합니다. PGM 전환, PGM/PVW 상태, 세부 설정 화면의 명령을 주고받으며, GPL 라이브러리(PyATEMMax)는 제품에 넣지 않습니다.
+가짜 스위처 시험은 통과했고, 실제 ATEM 에서 다시 확인해야 합니다. 문제가 있으면 비교용으로 예전 방식을 쓸 수 있습니다.
+
+```bash
+.venv/bin/pip install PyATEMMax
+echo "AVL_ATEM_BACKEND=pyatemmax" | sudo tee -a /etc/avl-hub.env
+sudo systemctl restart avl-hub
+```
+
 ## PTZ 카메라 연결하기
 
 관리자 화면 **카메라 메뉴**에서 카메라 IP 를 넣고 **연결 확인**을 누르세요. 카메라를 움직이지 않는 질의만 보내
@@ -116,7 +127,7 @@ curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh 
 1. 패키지 설치: git, python3-venv, cage(키오스크용 Wayland), chromium, 한글 폰트
 2. 사용자를 `dialout`(PTZ 시리얼), `video`, `render`, `input` 그룹에 추가
 3. 저장소를 `~/avl-hub` 에 받기 (이미 있으면 최신으로 업데이트, `hub_config.json` 은 유지)
-4. `~/avl-hub/.venv` 가상환경에 `requirements.txt` 설치 (websockets, python-osc, PyATEMMax, pyserial)
+4. `~/avl-hub/.venv` 가상환경에 `requirements.txt` 설치 (websockets, python-osc, pyserial. ATEM 통신은 자체 구현이라 PyATEMMax 불필요)
 5. `/etc/avl-hub.env` 환경 설정 파일 생성 (토큰, LLM 주소)
 6. `avl-hub.service`: 부팅 시 `server.py` 실행, 죽으면 3초 후 자동 재시작
 7. `avl-kiosk.service`: 부팅 시 tty1 에서 cage + chromium 으로 `panel.html` 전체화면 (마우스 커서는 투명 커서 테마로 숨김)
@@ -134,7 +145,9 @@ curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh 
 | `--token TOKEN` | 로그인 없이 쓰는 기기용 접속 토큰(`AVL_HUB_TOKEN`) 설정. 터치 패널에는 자동으로 적용됨 |
 | `--llm-url URL` | 자연어 명령용 LLM 서버 (예: `http://192.168.219.50:11434`) |
 | `--llm-api ollama\|openai` | LLM 서버 종류 |
-| `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:8b`) |
+| `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:4b`) |
+| `--with-ollama` | 이 기기에 Ollama 설치, 본체 안(127.0.0.1)에서만 열림. 자세한 내용은 [docs/LLM.md](docs/LLM.md) |
+| `--llm-gguf FILE` | 인터넷 없이 GGUF 모델 파일 등록 (`--with-ollama`, `--llm-model` 과 함께) |
 | `--no-kiosk` | 터치 패널 자동 실행 없이 서버만 설치 |
 | `--dir DIR` | 설치 위치 (기본 `~/avl-hub`) |
 | `--branch NAME` | 받을 브랜치 (기본 `main`) |

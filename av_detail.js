@@ -274,7 +274,7 @@ const avDetail = (() => {
             cell.append(el("span", "", `P${i}`), textInput(`Preset ${i} name`, names[i] || "", 20, v => saveCamOption("preset_name", { n: i, name: v })));
             grid.append(cell);
         }
-        body.append(grid, el("div", "avd-help", "e.g. Pulpit tight, Band wide. Leave empty to show only the number."));
+        body.append(grid, el("div", "avd-help", "e.g. Podium tight, Band wide. Leave empty to show only the number."));
     }
 
     function onCamOption(d) {

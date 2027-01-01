@@ -107,3 +107,11 @@ class UnsupportedConsole(BaseConsoleDriver):
 
     def handle_mute(self, target, val):
         self.unsupported("mute", target)
+
+
+class NotConfiguredConsole(UnsupportedConsole):
+    """IP 를 아직 넣지 않은 콘솔. 아무것도 보내지 않고 안내만 남긴다."""
+    MODEL_NAME = "IP 미설정"
+
+    async def open_transport(self):
+        self.emit_log(self.reason)

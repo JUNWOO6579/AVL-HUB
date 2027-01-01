@@ -16,7 +16,7 @@ let deckPages = [[
     { title: "All On", icon: "⚡", macro_idx: 0 },
     { title: "Speech", icon: "🎙️", macro_idx: 1 },
     { title: "Band", icon: "🎸", macro_idx: 2 },
-    { title: "Prayer", icon: "🕯️", macro_idx: 3 },
+    { title: "Break", icon: "🎵", macro_idx: 3 },
     { title: "Video", icon: "🎬", macro_idx: 4 }
 ]];
 let macros = [];

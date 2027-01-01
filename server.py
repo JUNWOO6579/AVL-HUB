@@ -45,12 +45,15 @@ async def scheduler_loop():
         await asyncio.sleep(1)
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
+import accounts
 from consoles import create_console_driver, CONSOLE_REGISTRY
 from mixer_api import handle_mixer_message
 from ptz import PTZController
+from ptz_detail import PTZDetail
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 import nlu
 import discovery
+import ptz_check
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MACRO_FILE = os.path.join(BASE_DIR, "hub_config.json")
@@ -62,25 +65,25 @@ DEFAULT_DATA = {
         "enabled": True
     },
     "macros": [
-        {"name": "전체 순차 켜기", "desc": "순차전원 ALL ON / 믹서 준비", "power": 1, "snap": 1, "unmutes": ["ch/1"], "ptz_cam": 1, "ptz": 1},
-        {"name": "설교 / 발언", "desc": "강단 마이크 오픈 / 타이트 샷", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
-        {"name": "찬양 / 밴드", "desc": "악기군 오픈 / 와이드 풀샷", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
-        {"name": "성찬 / 기도", "desc": "차분한 조명 / BGM 채널만 오픈", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
-        {"name": "영상 상영", "desc": "PC 오디오 오픈 / 스위처 PPT", "snap": 1, "unmutes": ["aux/1", "aux/2"], "switcher": 4},
-        {"name": "전체 순차 끄기", "desc": "All Mute / 순차전원 OFF", "power": 0, "snap": 1, "mutes": ["ch/1", "ch/2"]}
+        {"name": "All On", "desc": "Power sequencer ALL ON / mixer ready", "power": 1, "snap": 1, "unmutes": ["ch/1"], "ptz_cam": 1, "ptz": 1},
+        {"name": "Speech", "desc": "Pulpit mic on / tight shot", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
+        {"name": "Band", "desc": "Instruments on / wide shot", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
+        {"name": "Prayer", "desc": "Soft lights / BGM only", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
+        {"name": "Video", "desc": "PC audio on / switcher to slides", "snap": 1, "unmutes": ["aux/1", "aux/2"], "switcher": 4},
+        {"name": "All Off", "desc": "All mute / power sequencer OFF", "power": 0, "snap": 1, "mutes": ["ch/1", "ch/2"]}
     ],
     "deck_pages": [
         [
-            {"title": "전체 켜기", "icon": "⚡", "macro_idx": 0},
-            {"title": "설교/발언", "icon": "🎙️", "macro_idx": 1},
-            {"title": "찬양/밴드", "icon": "🎸", "macro_idx": 2},
-            {"title": "성찬/기도", "icon": "🕯️", "macro_idx": 3},
-            {"title": "영상 상영", "icon": "🎬", "macro_idx": 4}
+            {"title": "All On", "icon": "⚡", "macro_idx": 0},
+            {"title": "Speech", "icon": "🎙️", "macro_idx": 1},
+            {"title": "Band", "icon": "🎸", "macro_idx": 2},
+            {"title": "Prayer", "icon": "🕯️", "macro_idx": 3},
+            {"title": "Video", "icon": "🎬", "macro_idx": 4}
         ]
     ],
     "schedules": [
-        {"name": "매일 아침 9시", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "09:00", "macro_idx": 0},
-        {"name": "매일 저녁 6시", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "18:00", "macro_idx": 5}
+        {"name": "Every day 9 AM", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "09:00", "macro_idx": 0},
+        {"name": "Every day 6 PM", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "18:00", "macro_idx": 5}
     ]
 }
 
@@ -151,6 +154,7 @@ active_switcher = None
 connected_clients = set()
 aux_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 ptz_ctrl = PTZController(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
+ptz_detail = PTZDetail(ptz_ctrl)
 
 async def broadcast(*args, **kwargs):
     if not connected_clients:
@@ -266,31 +270,31 @@ async def execute_macro_step(macro_data: dict, macro_idx=None):
             print(f"[MACRO ERR] {label}: {e}", flush=True)
 
     if power is not None:
-        step("전원", lambda: send_power_relay(0, int(power)))
+        step("Power", lambda: send_power_relay(0, int(power)))
 
     if active_driver and snap is not None:
         try:
             await asyncio.to_thread(active_driver.handle_recall, "direct", int(snap))
         except Exception as e:
-            errors.append(f"스냅샷: {e}")
+            errors.append(f"Snapshot: {e}")
             print(f"[MACRO ERR] 스냅샷: {e}", flush=True)
         await asyncio.sleep(0.25)
 
     if active_driver:
         for ch in unmutes:
-            step(f"언뮤트 {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 0))
+            step(f"Unmute {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 0))
         for ch in mutes:
-            step(f"뮤트 {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 1))
+            step(f"Mute {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 1))
 
     if ptz_preset is not None:
         step("PTZ", lambda: ptz_ctrl.send_preset(int(ptz_cam), int(ptz_preset), CONFIG["PTZ_CAMERAS"]))
 
     if switcher is not None:
         if not await asyncio.to_thread(send_switcher_cut, int(switcher)):
-            errors.append("스위처: 통신 불가")
+            errors.append("Switcher: no connection")
 
     if lighting is not None:
-        step("조명", lambda: send_lighting_cue(float(lighting)))
+        step("Lighting", lambda: send_lighting_cue(float(lighting)))
         HUB_STATE["light_cue"] = float(lighting)
 
     HUB_STATE["active_macro_idx"] = macro_idx
@@ -298,7 +302,7 @@ async def execute_macro_step(macro_data: dict, macro_idx=None):
     state = "error" if errors else "done"
     await broadcast({"type": "macro_state", "macro_idx": macro_idx, "name": name, "state": state, "errors": errors})
     await broadcast({"type": "system", "level": "error" if errors else "info",
-                     "log": (f"✖ 매크로 일부 실패: {name} ({'; '.join(errors)})" if errors else f"✔ 매크로 실행 완료: {name}")})
+                     "log": (f"✖ Preset partly failed: {name} ({'; '.join(errors)})" if errors else f"✔ Preset done: {name}")})
     await broadcast_status()
 
 # ==============================================================================
@@ -375,12 +379,12 @@ def build_status():
         "active_macro_idx": HUB_STATE.get("active_macro_idx"),
         "active_macro_name": HUB_STATE.get("active_macro_name"),
         "devices": {
-            "console":  {"label": CONFIG.get("AUDIO_TYPE", "콘솔"), "ok": console_ok, "ip": CONFIG.get("AUDIO_IP")},
-            "switcher": {"label": CONFIG.get("SWITCHER_MODEL", "스위처"), "ok": sw_ok, "ip": CONFIG.get("SWITCHER_IP"),
+            "console":  {"label": CONFIG.get("AUDIO_TYPE", "Console"), "ok": console_ok, "ip": CONFIG.get("AUDIO_IP")},
+            "switcher": {"label": CONFIG.get("SWITCHER_MODEL", "Switcher"), "ok": sw_ok, "ip": CONFIG.get("SWITCHER_IP"),
                          "pgm": HUB_STATE.get("switcher_pgm"), "pvw": pvw},
-            "ptz":      {"label": f"PTZ {len(cams)}대", "ok": (all(v for v in cams.values()) if cams and all(v is not None for v in cams.values()) else None), "cams": cams},
-            "light":    {"label": "조명", "ok": _reach_cache.get(CONFIG.get("LIGHT_IP")), "ip": CONFIG.get("LIGHT_IP"), "cue": HUB_STATE.get("light_cue")},
-            "power":    {"label": "전원", "ok": _reach_cache.get(CONFIG.get("POWER_IP")), "ip": CONFIG.get("POWER_IP")},
+            "ptz":      {"label": f"PTZ ×{len(cams)}", "ok": (all(v for v in cams.values()) if cams and all(v is not None for v in cams.values()) else None), "cams": cams},
+            "light":    {"label": "Lighting", "ok": _reach_cache.get(CONFIG.get("LIGHT_IP")), "ip": CONFIG.get("LIGHT_IP"), "cue": HUB_STATE.get("light_cue")},
+            "power":    {"label": "Power", "ok": _reach_cache.get(CONFIG.get("POWER_IP")), "ip": CONFIG.get("POWER_IP")},
         },
     }
 
@@ -390,21 +394,75 @@ async def broadcast_status():
 async def status_loop():
     while True:
         try:
+            await _drop_unauthorized()
             await broadcast_status()
         except Exception as e:
             print(f"[STATUS ERR] {e}", flush=True)
         await asyncio.sleep(2)
 
 # ==============================================================================
+# 4-2. 카메라 / 스위처 세부 설정
+# ==============================================================================
+_switcher_watchers = set()  # 스위처 세부 설정 화면을 열어 둔 접속
+_reply_tasks = set()
+
+def _reply_later(websocket, fn, *args):
+    """응답을 기다리는 장비 명령을 뒤에서 실행한다. 그동안에도 같은 화면의 PTZ 정지 명령이 바로 나가야 한다"""
+    async def run():
+        reply = await asyncio.to_thread(fn, *args)
+        try:
+            await websocket.send(json.dumps(reply))
+        except Exception:
+            pass
+    task = asyncio.create_task(run())
+    _reply_tasks.add(task)
+    task.add_done_callback(_reply_tasks.discard)
+
+def _switcher_detail_obj():
+    if active_switcher and active_switcher.is_connected():
+        return getattr(active_switcher, "detail", None)
+    return None
+
+def build_switcher_detail():
+    is_atem = SUPPORTED_SWITCHERS.get(CONFIG.get("SWITCHER_MODEL"), {}).get("proto") == "atem"
+    detail = _switcher_detail_obj()
+    return {"type": "switcher_detail", "atem": is_atem, "connected": bool(detail),
+            "state": detail.snapshot() if detail else None}
+
+async def switcher_detail_loop():
+    """세부 설정 화면을 보고 있는 접속에만, 값이 바뀌었을 때 보낸다 (스위처 본체에서 바꾼 것도 반영)"""
+    last = None
+    while True:
+        await asyncio.sleep(0.15)
+        _switcher_watchers.intersection_update(connected_clients)
+        if not _switcher_watchers:
+            last = None
+            continue
+        detail = _switcher_detail_obj()
+        mark = (id(detail), detail.revision if detail else 0, CONFIG.get("SWITCHER_MODEL"))
+        if mark == last:
+            continue
+        last = mark
+        payload = json.dumps(build_switcher_detail())
+        for ws in list(_switcher_watchers):
+            try:
+                await ws.send(payload)
+            except Exception:
+                _switcher_watchers.discard(ws)
+
+# ==============================================================================
 # 5. 명령 디스패처 및 웹소켓 라우팅
 # ==============================================================================
-# 웹소켓 접속 토큰. 환경변수 AVL_HUB_TOKEN 이 비어 있으면 기존처럼 인증 없이 동작
+# 웹소켓은 로그인한 브라우저(세션 쿠키), 접속 토큰을 가진 기기, 허브 본체(키오스크)만 쓸 수 있다.
+# AVL_HUB_TOKEN 은 로그인 없이 쓰는 기기용 접속 토큰이며, 비어 있으면 로그인만 허용한다
 AUTH_TOKEN = os.environ.get("AVL_HUB_TOKEN", "").strip()
 
 # 같은 기기(키오스크 패널)에서 온 접속만 허용하는 명령
 LOCAL_ONLY_COMMANDS = {"system_shutdown"}
 
 LOCAL_ADDRS = {"127.0.0.1", "::1", "localhost"}
+
+ACCOUNTS = accounts.AccountStore()
 
 # 자연어 미리보기로 만든 실행 계획 (plan_id -> 계획). 실행 버튼을 누를 때만 장비로 전송
 PENDING_PLANS = {}
@@ -461,14 +519,33 @@ def _request_path(websocket) -> str:
     return getattr(websocket, "path", "") or ""
 
 
+def _request_cookies(websocket) -> list:
+    # websockets 13+ (asyncio 구현)과 구버전(legacy) 모두 지원
+    req = getattr(websocket, "request", None)
+    headers = getattr(req, "headers", None) or getattr(websocket, "request_headers", None)
+    return headers.get_all("Cookie") if headers else []
+
+
 def _is_authorized(websocket) -> bool:
-    if not AUTH_TOKEN:
-        return True
     if _client_ip(websocket) in LOCAL_ADDRS:
         return True
-    query = parse_qs(urlparse(_request_path(websocket)).query)
-    token = (query.get("token") or [""])[0]
-    return hmac.compare_digest(token, AUTH_TOKEN)
+    if AUTH_TOKEN:
+        query = parse_qs(urlparse(_request_path(websocket)).query)
+        token = (query.get("token") or [""])[0]
+        if hmac.compare_digest(token.encode("utf-8", "replace"), AUTH_TOKEN.encode()):
+            return True
+    try:
+        return ACCOUNTS.session_user(accounts.token_from_cookies(_request_cookies(websocket))) is not None
+    except (accounts.AuthError, OSError) as e:
+        print(f"[AUTH ERR] {e}", flush=True)
+        return False
+
+
+async def _drop_unauthorized():
+    """로그아웃했거나 지워진 계정으로 이미 열려 있는 연결을 끊는다"""
+    for client in list(connected_clients):
+        if not _is_authorized(client):
+            await client.close(code=4401, reason="unauthorized")
 
 
 def _hub_sync_payload(hub_data: dict) -> dict:
@@ -609,7 +686,67 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         cam = int(data.get("cam", 1))
         preset = int(data.get("preset", 1))
         ptz_ctrl.store_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
-        await broadcast({"type": "system", "log": f"📷 CAM {cam} 프리셋 {preset} 저장"})
+        await broadcast({"type": "system", "log": f"📷 CAM {cam} preset {preset} saved"})
+
+    elif c_type == "ptz_detail_read":
+        _reply_later(websocket, lambda: {"type": "ptz_detail", **ptz_detail.read(
+            int(data.get("cam", 1)), data.get("group"), CONFIG["PTZ_CAMERAS"])})
+
+    elif c_type == "ptz_detail_set":
+        _reply_later(websocket, lambda: {"type": "ptz_detail_result", **ptz_detail.set(
+            int(data.get("cam", 1)), data.get("key"), data.get("value"), CONFIG["PTZ_CAMERAS"])})
+
+    elif c_type == "ptz_cam_option":
+        # 허브에 저장하는 카메라별 설정: 조작 방향, 기본 속도, 프리셋 이름
+        cam, key, value = str(data.get("cam")), data.get("key"), data.get("value")
+        conf = CONFIG["PTZ_CAMERAS"].get(cam)
+        if conf is None:
+            return
+        if key in ("inv_pan", "inv_tilt"):
+            conf[key] = bool(value)
+        elif key == "speed":
+            conf[key] = max(1, min(18, int(value)))
+        elif key == "preset_name":
+            names = dict(conf.get("preset_names") or {})
+            n, name = int(value["n"]), str(value.get("name") or "").strip()[:20]
+            names.pop(str(n), None)
+            if name and 1 <= n <= 254:
+                names[str(n)] = name
+            key, conf["preset_names"] = "preset_names", names
+        else:
+            return
+        persist_config()
+        await broadcast({"type": "ptz_cam_option", "cam": cam, "options": {key: conf[key]}})
+
+    elif c_type == "switcher_input_name":
+        # ATEM 이 아닌 스위처의 입력 이름 (허브 화면 표시용)
+        current_data = load_hub_data()
+        sw_conf = dict(current_data.get("switcher") or DEFAULT_DATA["switcher"])
+        names = dict(sw_conf.get("input_names") or {})
+        names[str(int(data.get("n")))] = str(data.get("name") or "").strip()[:20]
+        sw_conf["input_names"] = {k: v for k, v in names.items() if v}
+        current_data["switcher"] = sw_conf
+        save_hub_data(current_data)
+        await broadcast(_hub_sync_payload(current_data))
+
+    elif c_type == "switcher_watch":
+        if data.get("on"):
+            _switcher_watchers.add(websocket)
+            return build_switcher_detail()
+        _switcher_watchers.discard(websocket)
+
+    elif c_type == "switcher_set":
+        detail = _switcher_detail_obj()
+        result = {"type": "switcher_set_result", "key": data.get("key"), "ok": False}
+        if not detail:
+            return {**result, "message": "The switcher isn't connected."}
+        try:
+            detail.execute(str(data.get("key")), data.get("value"), data.get("n", 0))
+        except (TypeError, ValueError, KeyError) as e:
+            return {**result, "message": str(e)}
+        except OSError:
+            return {**result, "message": "Couldn't send the command to the switcher."}
+        return {**result, "ok": True}
 
     elif c_type == "switcher":
         ch = int(data.get("channel", 1))
@@ -620,7 +757,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         cue = float(data.get("cue"))
         send_lighting_cue(cue)
         HUB_STATE["light_cue"] = cue
-        await broadcast({"type": "system", "log": f"💡 조명 큐 {cue:g} 실행"})
+        await broadcast({"type": "system", "log": f"💡 Lighting cue {cue:g}"})
 
     elif c_type == "power":
         send_power_relay(int(data.get("channel")), int(data.get("state")))
@@ -638,6 +775,12 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         res = await asyncio.to_thread(discovery.scan)
         print(f"[DISCOVERY] {len(res.get('devices', []))}대 발견 ({res.get('seconds')}초)", flush=True)
         return {"type": "discovery_result", **res}
+
+    elif c_type == "ptz_check":
+        # 읽기 전용 VISCA 질의로 맞는 포트/전송 방식을 찾는다 (카메라는 움직이지 않음, 설정도 저장하지 않음)
+        res = await asyncio.to_thread(ptz_check.check_camera, data.get("ip"), data.get("port"), data.get("proto"), _ping)
+        print(f"[PTZ CHECK] {res['ip']} -> {res['message']}", flush=True)
+        return {"type": "ptz_check_result", "cam": data.get("cam"), **res}
 
     elif c_type == "nl_preview":
         # 자연어 해석만 하고 장비에는 아무것도 보내지 않음
@@ -664,9 +807,9 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         entry = PENDING_PLANS.pop(plan_id, None)
         if not entry:
             return {"type": "nl_result", "ok": False, "plan_id": plan_id,
-                    "error": "계획이 만료되었거나 없어요. 다시 미리보기 해주세요."}
+                    "error": "This plan expired. Press Preview again."}
         done = await _run_nl_plan(entry)
-        await broadcast({"type": "system", "log": f"✔ 자연어 명령 실행: {entry['text']}"})
+        await broadcast({"type": "system", "log": f"✔ Command run: {entry['text']}"})
         return {"type": "nl_result", "ok": True, "plan_id": plan_id, "executed": done}
 
     else:
@@ -675,7 +818,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
 
 async def ws_handler(websocket):
     if not _is_authorized(websocket):
-        print(f"[WS 거부] 토큰 불일치: {_client_ip(websocket)}", flush=True)
+        print(f"[WS 거부] 로그인 필요: {_client_ip(websocket)}", flush=True)
         await websocket.close(code=4401, reason="unauthorized")
         return
 
@@ -700,6 +843,9 @@ async def ws_handler(websocket):
         await websocket.send(json.dumps(build_status()))
 
         async for msg in websocket:
+            if not _is_authorized(websocket):
+                await websocket.close(code=4401, reason="unauthorized")
+                break
             print(f"[WS 수신 Raw] {msg[:100]}...", flush=True)
             try:
                 data = json.loads(msg)
@@ -721,15 +867,19 @@ async def ws_handler(websocket):
 # 6. 정적 웹 서버 및 메인 진입점
 # ==============================================================================
 def run_http_server():
-    class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    class QuietHandler(accounts.AuthApiMixin, http.server.SimpleHTTPRequestHandler):
+        store = ACCOUNTS
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=BASE_DIR, **kwargs)
 
         def log_message(self, format, *args):
             pass
 
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", CONFIG["HTTP_PORT"]), QuietHandler) as httpd:
+    # 느린 접속 하나가 화면 로딩이나 로그인을 막지 않도록 접속마다 스레드를 쓴다
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    with socketserver.ThreadingTCPServer(("", CONFIG["HTTP_PORT"]), QuietHandler) as httpd:
         httpd.serve_forever()
 
 # LLM_* 는 환경변수(AVL_LLM_*)가 기준이라 파일에 저장하지 않는다
@@ -752,6 +902,11 @@ def restore_config():
 
 async def main():
     restore_config()
+    try:
+        if not ACCOUNTS.has_users():
+            print(f"[AUTH] 아직 계정이 없습니다. 관리자 화면에서 회원가입하세요. 가입 코드: {ACCOUNTS.join_code()}", flush=True)
+    except (accounts.AuthError, OSError) as e:
+        print(f"[AUTH ERR] {e}", flush=True)
     ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
     threading.Thread(target=run_http_server, daemon=True).start()
 
@@ -766,6 +921,7 @@ async def main():
     init_switcher_driver(sw_model, sw_ip)
 
     asyncio.create_task(scheduler_loop())
+    asyncio.create_task(switcher_detail_loop())
     asyncio.create_task(status_loop())
     asyncio.create_task(reachability_loop())
 

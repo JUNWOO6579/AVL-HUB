@@ -9,7 +9,7 @@
 #     --dir DIR          설치 위치 (기본: ~/avl-hub)
 #     --branch NAME      받을 브랜치 (기본: main)
 #     --config FILE      백업해 둔 hub_config.json 복원
-#     --token TOKEN      웹소켓 접속 토큰(AVL_HUB_TOKEN) 설정
+#     --token TOKEN      로그인 없이 쓰는 기기용 접속 토큰(AVL_HUB_TOKEN) 설정
 #     --llm-url URL      자연어 명령용 LLM 서버 주소(AVL_LLM_URL) 설정
 #     --llm-api NAME     ollama | openai (AVL_LLM_API)
 #     --llm-model NAME   LLM 모델 이름 (AVL_LLM_MODEL)
@@ -140,7 +140,7 @@ step "4/6 환경 설정 파일 ($ENV_FILE)"
 if [ ! -f "$ENV_FILE" ]; then
     $SUDO tee "$ENV_FILE" >/dev/null <<'EOF'
 # AVL 허브 환경 설정. 수정 후: sudo systemctl restart avl-hub avl-kiosk
-# 웹소켓 접속 토큰 (비우면 인증 없이 동작)
+# 로그인 없이 쓰는 기기용 접속 토큰 (비우면 로그인한 브라우저만 접속)
 AVL_HUB_TOKEN=
 # 자연어 명령용 LLM 서버 (비우면 내장 규칙 파서만 사용)
 AVL_LLM_URL=
@@ -247,6 +247,7 @@ echo "=================================================================="
 echo " 설치 완료"
 echo "  관리자 화면:  http://${IP:-<파이IP>}:8080/index.html"
 echo "  터치 패널:    http://${IP:-<파이IP>}:8080/panel.html"
+echo "  가입 코드:    $(as_user "$INSTALL_DIR/.venv/bin/python" "$INSTALL_DIR/accounts.py" code || echo "확인 실패")  (관리자 화면 > 회원가입에 입력)"
 echo "  서버 상태:    sudo systemctl status avl-hub"
 echo "  서버 로그:    journalctl -u avl-hub -f"
 echo "  설정 백업 폴더: $BACKUP_DIR"

@@ -7,6 +7,25 @@
 - 터치 패널: `http://<파이IP>:8080/panel.html`
 - 지원 믹서: [docs/MIXERS.md](docs/MIXERS.md)
 
+## 로그인과 회원가입
+
+관리자 화면을 쓰려면 계정이 필요합니다. 계정은 **가입 코드**를 아는 사람만 만들 수 있습니다.
+
+1. 가입 코드는 `install.sh` 가 끝날 때 화면에 나옵니다. 파이에서 다시 보려면 `python3 ~/avl-hub/accounts.py code`
+2. `http://<파이IP>:8080/index.html` → **회원가입** → 아이디, 비밀번호(8자 이상), 가입 코드 입력
+3. 다음 사람부터는 **⚙ 하드웨어 설정 → 계정 관리**에 나온 코드를 알려 주면 됩니다.
+   코드를 새로 만들거나 계정을 지우는 것도 여기서 합니다. 모든 계정은 권한이 같습니다.
+
+| 어디서 여나 | 로그인 |
+|---|---|
+| 허브 본체의 터치 화면(키오스크) | 필요 없음 |
+| 태블릿·노트북의 관리자 화면, 터치 패널, 믹서 화면 | 기기마다 한 번. 90일 동안 안 쓰면 다시 로그인 |
+| `?token=` 주소로 연 터치 패널·믹서 화면 (`--token` 설정 시) | 필요 없음 |
+
+비밀번호를 잊었으면 파이에서 `python3 ~/avl-hub/accounts.py passwd <아이디>` 로 다시 정합니다.
+계정은 `~/.avl-hub/accounts.json` 에 저장되고 비밀번호 원문은 남지 않습니다.
+화면은 암호화되지 않은 HTTP 로 열리므로, 공용 Wi-Fi 가 아닌 장비 전용 네트워크에서 쓰세요.
+
 ## 장비 IP 찾기
 
 장비 IP 를 모를 때는 관리자 화면 **⚙ 하드웨어 설정 → 🔍 장비 찾기** (PTZ 화면에서는 IP 칸 옆 **🔍 찾기**)를 누르세요.
@@ -97,7 +116,7 @@ curl -fsSL https://raw.githubusercontent.com/junwoo6579/avl-hub/main/install.sh 
 | 옵션 | 설명 |
 |---|---|
 | `--config FILE` | 백업한 `hub_config.json` 복원 |
-| `--token TOKEN` | 웹소켓 접속 토큰(`AVL_HUB_TOKEN`) 설정. 터치 패널에는 자동으로 적용됨 |
+| `--token TOKEN` | 로그인 없이 쓰는 기기용 접속 토큰(`AVL_HUB_TOKEN`) 설정. 터치 패널에는 자동으로 적용됨 |
 | `--llm-url URL` | 자연어 명령용 LLM 서버 (예: `http://192.168.219.50:11434`) |
 | `--llm-api ollama\|openai` | LLM 서버 종류 |
 | `--llm-model NAME` | LLM 모델 이름 (기본 `qwen3:8b`) |

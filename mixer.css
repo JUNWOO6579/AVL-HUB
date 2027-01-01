@@ -48,8 +48,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dot.off { background: var(--red); }
 .mx-meter-toggle { display: flex; align-items: center; gap: 4px; }
 
-.mx-auth { padding: 8px 14px; background: #3a2a10; display: flex; gap: 8px; align-items: center; }
-.mx-auth input { background: var(--input); border: 1px solid var(--line-strong); color: var(--text); padding: 4px 8px; border-radius: 4px; -webkit-user-select: text; user-select: text; }
 
 /* ---------- 채널 레일 ---------- */
 .mx-rail {

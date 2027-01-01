@@ -508,6 +508,31 @@ body {
     text-align: center;
     font-weight: 500;
 }
+
+.auth-tabs { display: flex; margin-bottom: 18px; border-bottom: 1px solid var(--border-strong); }
+.auth-tabs button {
+    flex: 1;
+    height: 44px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.auth-tabs button.active { color: #fff; font-weight: 600; border-bottom-color: var(--accent); }
+.auth-hint { font-size: 12px; line-height: 1.5; color: var(--text-muted); margin: 6px 0; }
+#auth-first { margin: 0 0 14px; text-align: center; color: var(--text-main); }
+
+/* 하드웨어 설정 > 계정 관리 */
+.acct-box { margin-top: 24px; padding: 16px 18px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 8px; max-width: 560px; }
+.acct-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.acct-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 13px; }
+.acct-row > span { overflow-wrap: anywhere; }
+#acct-list .acct-row { border-top: 1px solid var(--border); }
+.acct-code { margin-left: 8px; font-size: 16px; letter-spacing: 1px; user-select: text; -webkit-user-select: text; }
+
 /* =====================================================================
    공통 상태바 / 실행 로그 (v2)
    ===================================================================== */

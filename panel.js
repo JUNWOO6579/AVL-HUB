@@ -295,7 +295,7 @@ function onMacroState(msg) {
 // ---------------------------------------------------------------------
 // WebSocket
 // ---------------------------------------------------------------------
-// 서버에 AVL_HUB_TOKEN 이 설정된 경우 원격 접속에 필요한 토큰
+// 로그인 대신 접속 토큰(AVL_HUB_TOKEN)을 쓰는 기기용
 // 최초 1회 ?token=XXXX 로 접속하면 이 기기에 저장된다
 function getHubToken() {
     const q = new URLSearchParams(window.location.search).get("token");
@@ -306,13 +306,6 @@ function getHubToken() {
 function buildWsUrl(host) {
     const t = getHubToken();
     return `ws://${host}:8765/` + (t ? `?token=${encodeURIComponent(t)}` : "");
-}
-
-function handleAuthClose(e) {
-    if (e && e.code === 4401) {
-        const t = window.prompt("허브 접속 토큰을 입력하세요");
-        if (t) localStorage.setItem("hub_token", t.trim());
-    }
 }
 
 function connectPanelWS() {
@@ -344,8 +337,9 @@ function connectPanelWS() {
     };
 
     ws.onclose = (e) => {
-        handleAuthClose(e);
         setOnline(false);
+        // 로그인이 필요하면 로그인 화면으로 갔다가 돌아온다
+        if (e.code === 4401) { location.replace("index.html?next=panel.html"); return; }
         setTimeout(connectPanelWS, 2000);
     };
     ws.onerror = () => { try { ws.close(); } catch { } };

@@ -89,44 +89,145 @@ const CONSOLE_MODELS = {
 // =====================================================================
 // 1. 로그인 인증 및 세션 관리
 // =====================================================================
-const AUTH_CREDENTIALS = { id: "admin", pw: "1234" };
+// 로그인 확인은 서버(accounts.py)가 한다. 성공하면 서버가 쿠키를 심고, 웹소켓도 그 쿠키로 통과한다
+let authMode = "login";
+// 터치 패널·믹서 화면에서 로그인하러 온 경우 끝나고 돌아갈 화면
+const AUTH_RETURN_PAGES = ["panel.html", "mixer.html"];
 
-function checkLoginStatus() {
-    const isLoggedIn = sessionStorage.getItem("hub_logged_in");
+async function authApi(action, body = {}) {
+    let res, data;
+    try {
+        res = await fetch(`/api/auth/${action}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        data = await res.json();
+    } catch {
+        throw new Error("서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.");
+    }
+    if (!res.ok) throw new Error(data.error || "요청을 처리하지 못했어요.");
+    return data;
+}
+
+function showAuthError(msg) {
+    const el = document.getElementById("login-error");
+    el.textContent = msg || "";
+    el.style.display = msg ? "block" : "none";
+}
+
+function setAuthMode(mode) {
+    authMode = mode;
+    const signup = mode === "signup";
+    document.getElementById("auth-tab-login").classList.toggle("active", !signup);
+    document.getElementById("auth-tab-signup").classList.toggle("active", signup);
+    document.querySelectorAll(".signup-only").forEach(el => {
+        el.style.display = signup ? "" : "none";
+        el.querySelectorAll("input").forEach(i => { i.required = signup; });
+    });
+    document.getElementById("login-pw").autocomplete = signup ? "new-password" : "current-password";
+    document.getElementById("login-submit").textContent = signup ? "가입하고 시작하기" : "로그인";
+    showAuthError("");
+}
+
+// 로그인돼 있으면 화면을 열고 서버에 연결, 아니면 로그인 창을 띄운다
+async function checkLoginStatus() {
     const overlay = document.getElementById("login-overlay");
-    if (overlay) {
-        if (isLoggedIn === "true") overlay.style.display = "none";
-        else {
-            overlay.style.display = "flex";
-            const idInput = document.getElementById("login-id");
-            if (idInput) idInput.focus();
-        }
+    overlay.style.display = "flex";
+    let st;
+    try {
+        st = await authApi("state");
+    } catch (err) {
+        showAuthError(err.message);
+        setTimeout(checkLoginStatus, 3000);
+        return;
     }
+    if (st.user) {
+        enterHub();
+        return;
+    }
+    setAuthMode(st.has_users ? "login" : "signup");
+    document.getElementById("auth-first").style.display = st.has_users ? "none" : "block";
+    document.getElementById("login-id").focus();
 }
 
-function handleLogin(e) {
+function enterHub() {
+    const next = new URLSearchParams(location.search).get("next");
+    if (AUTH_RETURN_PAGES.includes(next)) {
+        location.replace(next);
+        return;
+    }
+    document.getElementById("login-overlay").style.display = "none";
+    switchView("overview");
+    connectWS();
+}
+
+async function handleLogin(e) {
     e.preventDefault();
-    const id = document.getElementById("login-id").value.trim();
-    const pw = document.getElementById("login-pw").value.trim();
-    const errEl = document.getElementById("login-error");
-
-    if (id === AUTH_CREDENTIALS.id && pw === AUTH_CREDENTIALS.pw) {
-        sessionStorage.setItem("hub_logged_in", "true");
-        if (errEl) errEl.style.display = "none";
-        document.getElementById("login-overlay").style.display = "none";
-        switchView("overview");
-    } else {
-        if (errEl) errEl.style.display = "block";
-        document.getElementById("login-pw").value = "";
-        document.getElementById("login-pw").focus();
+    const val = id => document.getElementById(id).value;
+    const signup = authMode === "signup";
+    if (signup && val("login-pw") !== val("signup-pw2")) {
+        showAuthError("두 비밀번호가 달라요.");
+        return;
+    }
+    const btn = document.getElementById("login-submit");
+    btn.disabled = true;
+    showAuthError("");
+    try {
+        await authApi(authMode, {
+            id: val("login-id"), pw: val("login-pw"),
+            ...(signup ? { code: val("signup-code") } : {})
+        });
+        ["login-pw", "signup-pw2", "signup-code"].forEach(id => { document.getElementById(id).value = ""; });
+        enterHub();
+    } catch (err) {
+        showAuthError(err.message);
+    } finally {
+        btn.disabled = false;
     }
 }
 
-function handleLogout() {
-    if (confirm("로그아웃 하시겠습니까?")) {
-        sessionStorage.removeItem("hub_logged_in");
+async function handleLogout() {
+    if (!confirm("로그아웃 하시겠습니까?")) return;
+    try {
+        await authApi("logout");
         location.reload();
+    } catch (err) {
+        alert(err.message);
     }
+}
+
+// 하드웨어 설정 화면의 계정 관리
+async function loadAccounts(action = "members", body = {}) {
+    try {
+        const data = await authApi(action, body);
+        document.getElementById("acct-code").textContent = data.code;
+        const list = document.getElementById("acct-list");
+        list.innerHTML = "";
+        data.members.forEach(m => {
+            const row = document.createElement("div");
+            row.className = "acct-row";
+            const name = document.createElement("span");
+            name.textContent = m.id + (m.id === data.user ? " (나)" : "");
+            row.appendChild(name);
+            if (m.id !== data.user) {
+                const del = document.createElement("button");
+                del.className = "fluent-btn";
+                del.textContent = "삭제";
+                del.onclick = () => {
+                    if (confirm(`'${m.id}' 계정을 삭제할까요? 로그인된 기기도 바로 끊깁니다.`)) loadAccounts("remove", { id: m.id });
+                };
+                row.appendChild(del);
+            }
+            list.appendChild(row);
+        });
+    } catch (err) {
+        addLog(err.message, "error");
+    }
+}
+
+function renewJoinCode() {
+    if (confirm("가입 코드를 새로 만들까요? 지금 코드로는 더 이상 가입할 수 없습니다.")) loadAccounts("new-code");
 }
 
 // =====================================================================
@@ -149,6 +250,7 @@ function switchView(viewName) {
     if (viewName === 'switcher') renderSwitcherChannels();
     if (viewName === 'lighting') renderLightingCues();
     if (viewName === 'deck') renderDeckEditor();
+    if (viewName === 'settings') loadAccounts();
 }
 
 function goToHome(e) {
@@ -1198,7 +1300,7 @@ function cancelNL() {
     if (box) { box.style.display = "none"; box.innerHTML = ""; }
 }
 
-// 서버에 AVL_HUB_TOKEN 이 설정된 경우 원격 접속에 필요한 토큰
+// 로그인 대신 접속 토큰(AVL_HUB_TOKEN)을 쓰는 기기용
 // 최초 1회 ?token=XXXX 로 접속하면 이 기기에 저장된다
 function getHubToken() {
     const q = new URLSearchParams(window.location.search).get("token");
@@ -1211,14 +1313,8 @@ function buildWsUrl(host) {
     return `ws://${host}:8765/` + (t ? `?token=${encodeURIComponent(t)}` : "");
 }
 
-function handleAuthClose(e) {
-    if (e && e.code === 4401) {
-        const t = window.prompt("허브 접속 토큰을 입력하세요");
-        if (t) localStorage.setItem("hub_token", t.trim());
-    }
-}
-
 function connectWS() {
+    if (ws && ws.readyState <= WebSocket.OPEN) return;   // 이미 연결 중
     const wsHost = window.location.hostname || '127.0.0.1';
     ws = new WebSocket(buildWsUrl(wsHost));
 
@@ -1332,23 +1428,23 @@ function connectWS() {
     };
 
     ws.onclose = (e) => {
-        handleAuthClose(e);
         const act = document.getElementById("active-info");
         if (act) { act.textContent = "ACTIVE: RECONNECTING..."; act.style.color = "var(--accent-red)"; }
         setHubLink(false);
         updateSwitcherStatus(false);
-        setTimeout(connectWS, 2000);
+        // 로그아웃됐거나 계정이 지워졌으면 다시 로그인 창으로
+        if (e.code === 4401) checkLoginStatus();
+        else setTimeout(connectWS, 2000);
     };
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-    checkLoginStatus();
     onBrandChange();
     renderMacros();
     renderPTZCamTabs();
     renderPTZPresets();
     renderDeckEditor();
-    connectWS();
+    checkLoginStatus();
 });
 
 // =====================================================================

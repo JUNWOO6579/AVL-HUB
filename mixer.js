@@ -74,7 +74,6 @@ function connect() {
     const ws = new WebSocket(`ws://${host}:8765/` + (t ? `?token=${encodeURIComponent(t)}` : ""));
     state.ws = ws;
     ws.onopen = () => {
-        $("#mx-auth").classList.add("hidden");
         selectTarget(state.target, true);
     };
     ws.onmessage = (e) => {
@@ -84,7 +83,8 @@ function connect() {
     };
     ws.onclose = (e) => {
         setConn(false);
-        if (e.code === 4401) { $("#mx-auth").classList.remove("hidden"); return; }
+        // 로그인이 필요하면 로그인 화면으로 갔다가 돌아온다
+        if (e.code === 4401) { location.replace("index.html?next=mixer.html"); return; }
         setTimeout(connect, 2000);
     };
 }
@@ -521,10 +521,6 @@ function initEqDrag() {
 window.addEventListener("load", () => {
     initFader();
     initEqDrag();
-    $("#mx-token-save").onclick = () => {
-        localStorage.setItem("hub_token", $("#mx-token").value.trim());
-        connect();
-    };
     $("#mx-meter-on").onchange = meterLoop;
     window.addEventListener("resize", drawEq);
     setInterval(meterLoop, 5000);

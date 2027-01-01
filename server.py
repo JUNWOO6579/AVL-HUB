@@ -45,6 +45,7 @@ async def scheduler_loop():
         await asyncio.sleep(1)
 
 # 모듈화된 콘솔 팩토리, PTZ 컨트롤러 및 비디오 스위처 드라이버
+import accounts
 from consoles import create_console_driver, CONSOLE_REGISTRY
 from mixer_api import handle_mixer_message
 from ptz import PTZController
@@ -391,6 +392,7 @@ async def broadcast_status():
 async def status_loop():
     while True:
         try:
+            await _drop_unauthorized()
             await broadcast_status()
         except Exception as e:
             print(f"[STATUS ERR] {e}", flush=True)
@@ -399,13 +401,16 @@ async def status_loop():
 # ==============================================================================
 # 5. 명령 디스패처 및 웹소켓 라우팅
 # ==============================================================================
-# 웹소켓 접속 토큰. 환경변수 AVL_HUB_TOKEN 이 비어 있으면 기존처럼 인증 없이 동작
+# 웹소켓은 로그인한 브라우저(세션 쿠키), 접속 토큰을 가진 기기, 허브 본체(키오스크)만 쓸 수 있다.
+# AVL_HUB_TOKEN 은 로그인 없이 쓰는 기기용 접속 토큰이며, 비어 있으면 로그인만 허용한다
 AUTH_TOKEN = os.environ.get("AVL_HUB_TOKEN", "").strip()
 
 # 같은 기기(키오스크 패널)에서 온 접속만 허용하는 명령
 LOCAL_ONLY_COMMANDS = {"system_shutdown"}
 
 LOCAL_ADDRS = {"127.0.0.1", "::1", "localhost"}
+
+ACCOUNTS = accounts.AccountStore()
 
 # 자연어 미리보기로 만든 실행 계획 (plan_id -> 계획). 실행 버튼을 누를 때만 장비로 전송
 PENDING_PLANS = {}
@@ -462,14 +467,33 @@ def _request_path(websocket) -> str:
     return getattr(websocket, "path", "") or ""
 
 
+def _request_cookies(websocket) -> list:
+    # websockets 13+ (asyncio 구현)과 구버전(legacy) 모두 지원
+    req = getattr(websocket, "request", None)
+    headers = getattr(req, "headers", None) or getattr(websocket, "request_headers", None)
+    return headers.get_all("Cookie") if headers else []
+
+
 def _is_authorized(websocket) -> bool:
-    if not AUTH_TOKEN:
-        return True
     if _client_ip(websocket) in LOCAL_ADDRS:
         return True
-    query = parse_qs(urlparse(_request_path(websocket)).query)
-    token = (query.get("token") or [""])[0]
-    return hmac.compare_digest(token, AUTH_TOKEN)
+    if AUTH_TOKEN:
+        query = parse_qs(urlparse(_request_path(websocket)).query)
+        token = (query.get("token") or [""])[0]
+        if hmac.compare_digest(token.encode("utf-8", "replace"), AUTH_TOKEN.encode()):
+            return True
+    try:
+        return ACCOUNTS.session_user(accounts.token_from_cookies(_request_cookies(websocket))) is not None
+    except (accounts.AuthError, OSError) as e:
+        print(f"[AUTH ERR] {e}", flush=True)
+        return False
+
+
+async def _drop_unauthorized():
+    """로그아웃했거나 지워진 계정으로 이미 열려 있는 연결을 끊는다"""
+    for client in list(connected_clients):
+        if not _is_authorized(client):
+            await client.close(code=4401, reason="unauthorized")
 
 
 def _hub_sync_payload(hub_data: dict) -> dict:
@@ -682,7 +706,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
 
 async def ws_handler(websocket):
     if not _is_authorized(websocket):
-        print(f"[WS 거부] 토큰 불일치: {_client_ip(websocket)}", flush=True)
+        print(f"[WS 거부] 로그인 필요: {_client_ip(websocket)}", flush=True)
         await websocket.close(code=4401, reason="unauthorized")
         return
 
@@ -707,6 +731,9 @@ async def ws_handler(websocket):
         await websocket.send(json.dumps(build_status()))
 
         async for msg in websocket:
+            if not _is_authorized(websocket):
+                await websocket.close(code=4401, reason="unauthorized")
+                break
             print(f"[WS 수신 Raw] {msg[:100]}...", flush=True)
             try:
                 data = json.loads(msg)
@@ -728,15 +755,19 @@ async def ws_handler(websocket):
 # 6. 정적 웹 서버 및 메인 진입점
 # ==============================================================================
 def run_http_server():
-    class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    class QuietHandler(accounts.AuthApiMixin, http.server.SimpleHTTPRequestHandler):
+        store = ACCOUNTS
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=BASE_DIR, **kwargs)
 
         def log_message(self, format, *args):
             pass
 
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", CONFIG["HTTP_PORT"]), QuietHandler) as httpd:
+    # 느린 접속 하나가 화면 로딩이나 로그인을 막지 않도록 접속마다 스레드를 쓴다
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    with socketserver.ThreadingTCPServer(("", CONFIG["HTTP_PORT"]), QuietHandler) as httpd:
         httpd.serve_forever()
 
 # LLM_* 는 환경변수(AVL_LLM_*)가 기준이라 파일에 저장하지 않는다
@@ -759,6 +790,11 @@ def restore_config():
 
 async def main():
     restore_config()
+    try:
+        if not ACCOUNTS.has_users():
+            print(f"[AUTH] 아직 계정이 없습니다. 관리자 화면에서 회원가입하세요. 가입 코드: {ACCOUNTS.join_code()}", flush=True)
+    except (accounts.AuthError, OSError) as e:
+        print(f"[AUTH ERR] {e}", flush=True)
     ptz_ctrl.update_config(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
     threading.Thread(target=run_http_server, daemon=True).start()
 

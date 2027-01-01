@@ -1,24 +1,24 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>AVL HUB · 믹서</title>
+    <title>AVL HUB · Mixer</title>
     <link rel="icon" type="image/png" href="logo.png">
     <link rel="stylesheet" href="mixer.css">
 </head>
 <body>
     <header class="mx-top">
-        <a class="mx-back" href="index.html" title="메인 화면">‹ 허브</a>
+        <a class="mx-back" href="index.html" title="Back to the hub">‹ Hub</a>
         <div class="mx-views" id="mx-views">
-            <button data-view="console">콘솔</button>
-            <button data-view="detail">채널 상세</button>
+            <button data-view="console">Console</button>
+            <button data-view="detail">Channel</button>
         </div>
         <div class="mx-mode" id="mx-mode"></div>
         <div class="mx-status">
-            <span id="mx-model">콘솔 -</span>
+            <span id="mx-model">Console -</span>
             <span id="mx-conn" class="dot off"></span>
-            <label class="mx-meter-toggle"><input type="checkbox" id="mx-meter-on" checked> 미터</label>
+            <label class="mx-meter-toggle"><input type="checkbox" id="mx-meter-on" checked> Meters</label>
         </div>
     </header>
 
@@ -35,44 +35,44 @@
     <main class="mx-detail" id="mx-detail">
         <section class="mx-head">
             <div class="mx-chip" id="mx-chip">CH 1</div>
-            <input class="mx-name" id="mx-name" maxlength="16" placeholder="이름" disabled>
+            <input class="mx-name" id="mx-name" maxlength="16" placeholder="Name" disabled>
             <div class="mx-note" id="mx-note"></div>
         </section>
 
         <div class="mx-grid">
             <section class="card" data-group="input">
-                <h3>입력</h3>
+                <h3>Input</h3>
                 <div class="toggles" data-toggles="input"></div>
                 <div class="controls" data-controls="input"></div>
-                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+                <p class="empty">Not available on this console or channel</p>
             </section>
 
             <section class="card" data-group="gate">
-                <h3>게이트</h3>
+                <h3>Gate</h3>
                 <div class="toggles" data-toggles="gate"></div>
                 <div class="controls" data-controls="gate"></div>
-                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+                <p class="empty">Not available on this console or channel</p>
             </section>
 
             <section class="card" data-group="dyn">
-                <h3>컴프레서</h3>
+                <h3>Compressor</h3>
                 <div class="toggles" data-toggles="dyn"></div>
                 <div class="controls" data-controls="dyn"></div>
-                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+                <p class="empty">Not available on this console or channel</p>
             </section>
 
             <section class="card wide" data-group="eq">
-                <h3>EQ <span class="hint">점을 끌어서 주파수·게인 조절</span></h3>
+                <h3>EQ <span class="hint">drag a point to set frequency and gain</span></h3>
                 <div class="toggles" data-toggles="eq"></div>
                 <canvas id="mx-eq" width="720" height="220"></canvas>
                 <div class="eq-bands" data-controls="eq"></div>
-                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+                <p class="empty">Not available on this console or channel</p>
             </section>
 
             <section class="card wide" data-group="sends">
-                <h3>버스 센드</h3>
+                <h3>Bus sends</h3>
                 <div class="sends" data-controls="sends"></div>
-                <p class="empty">이 기종/채널에서는 제공되지 않습니다</p>
+                <p class="empty">Not available on this console or channel</p>
             </section>
         </div>
 

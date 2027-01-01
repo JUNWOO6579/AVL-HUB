@@ -65,25 +65,25 @@ DEFAULT_DATA = {
         "enabled": True
     },
     "macros": [
-        {"name": "전체 순차 켜기", "desc": "순차전원 ALL ON / 믹서 준비", "power": 1, "snap": 1, "unmutes": ["ch/1"], "ptz_cam": 1, "ptz": 1},
-        {"name": "설교 / 발언", "desc": "강단 마이크 오픈 / 타이트 샷", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
-        {"name": "찬양 / 밴드", "desc": "악기군 오픈 / 와이드 풀샷", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
-        {"name": "성찬 / 기도", "desc": "차분한 조명 / BGM 채널만 오픈", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
-        {"name": "영상 상영", "desc": "PC 오디오 오픈 / 스위처 PPT", "snap": 1, "unmutes": ["aux/1", "aux/2"], "switcher": 4},
-        {"name": "전체 순차 끄기", "desc": "All Mute / 순차전원 OFF", "power": 0, "snap": 1, "mutes": ["ch/1", "ch/2"]}
+        {"name": "All On", "desc": "Power sequencer ALL ON / mixer ready", "power": 1, "snap": 1, "unmutes": ["ch/1"], "ptz_cam": 1, "ptz": 1},
+        {"name": "Speech", "desc": "Pulpit mic on / tight shot", "snap": 2, "unmutes": ["ch/1"], "mutes": ["ch/2", "ch/3"], "ptz_cam": 1, "ptz": 2, "switcher": 2},
+        {"name": "Band", "desc": "Instruments on / wide shot", "snap": 3, "unmutes": ["ch/1", "ch/2", "ch/3", "ch/4"], "ptz_cam": 2, "ptz": 3, "switcher": 1},
+        {"name": "Prayer", "desc": "Soft lights / BGM only", "snap": 1, "unmutes": ["ch/5"], "mutes": ["ch/1"], "ptz_cam": 1, "ptz": 4},
+        {"name": "Video", "desc": "PC audio on / switcher to slides", "snap": 1, "unmutes": ["aux/1", "aux/2"], "switcher": 4},
+        {"name": "All Off", "desc": "All mute / power sequencer OFF", "power": 0, "snap": 1, "mutes": ["ch/1", "ch/2"]}
     ],
     "deck_pages": [
         [
-            {"title": "전체 켜기", "icon": "⚡", "macro_idx": 0},
-            {"title": "설교/발언", "icon": "🎙️", "macro_idx": 1},
-            {"title": "찬양/밴드", "icon": "🎸", "macro_idx": 2},
-            {"title": "성찬/기도", "icon": "🕯️", "macro_idx": 3},
-            {"title": "영상 상영", "icon": "🎬", "macro_idx": 4}
+            {"title": "All On", "icon": "⚡", "macro_idx": 0},
+            {"title": "Speech", "icon": "🎙️", "macro_idx": 1},
+            {"title": "Band", "icon": "🎸", "macro_idx": 2},
+            {"title": "Prayer", "icon": "🕯️", "macro_idx": 3},
+            {"title": "Video", "icon": "🎬", "macro_idx": 4}
         ]
     ],
     "schedules": [
-        {"name": "매일 아침 9시", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "09:00", "macro_idx": 0},
-        {"name": "매일 저녁 6시", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "18:00", "macro_idx": 5}
+        {"name": "Every day 9 AM", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "09:00", "macro_idx": 0},
+        {"name": "Every day 6 PM", "enabled": True, "days": [0, 1, 2, 3, 4, 5, 6], "time": "18:00", "macro_idx": 5}
     ]
 }
 
@@ -270,31 +270,31 @@ async def execute_macro_step(macro_data: dict, macro_idx=None):
             print(f"[MACRO ERR] {label}: {e}", flush=True)
 
     if power is not None:
-        step("전원", lambda: send_power_relay(0, int(power)))
+        step("Power", lambda: send_power_relay(0, int(power)))
 
     if active_driver and snap is not None:
         try:
             await asyncio.to_thread(active_driver.handle_recall, "direct", int(snap))
         except Exception as e:
-            errors.append(f"스냅샷: {e}")
+            errors.append(f"Snapshot: {e}")
             print(f"[MACRO ERR] 스냅샷: {e}", flush=True)
         await asyncio.sleep(0.25)
 
     if active_driver:
         for ch in unmutes:
-            step(f"언뮤트 {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 0))
+            step(f"Unmute {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 0))
         for ch in mutes:
-            step(f"뮤트 {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 1))
+            step(f"Mute {ch}", lambda ch=ch: active_driver.handle_mute(str(ch), 1))
 
     if ptz_preset is not None:
         step("PTZ", lambda: ptz_ctrl.send_preset(int(ptz_cam), int(ptz_preset), CONFIG["PTZ_CAMERAS"]))
 
     if switcher is not None:
         if not await asyncio.to_thread(send_switcher_cut, int(switcher)):
-            errors.append("스위처: 통신 불가")
+            errors.append("Switcher: no connection")
 
     if lighting is not None:
-        step("조명", lambda: send_lighting_cue(float(lighting)))
+        step("Lighting", lambda: send_lighting_cue(float(lighting)))
         HUB_STATE["light_cue"] = float(lighting)
 
     HUB_STATE["active_macro_idx"] = macro_idx
@@ -302,7 +302,7 @@ async def execute_macro_step(macro_data: dict, macro_idx=None):
     state = "error" if errors else "done"
     await broadcast({"type": "macro_state", "macro_idx": macro_idx, "name": name, "state": state, "errors": errors})
     await broadcast({"type": "system", "level": "error" if errors else "info",
-                     "log": (f"✖ 매크로 일부 실패: {name} ({'; '.join(errors)})" if errors else f"✔ 매크로 실행 완료: {name}")})
+                     "log": (f"✖ Preset partly failed: {name} ({'; '.join(errors)})" if errors else f"✔ Preset done: {name}")})
     await broadcast_status()
 
 # ==============================================================================
@@ -379,12 +379,12 @@ def build_status():
         "active_macro_idx": HUB_STATE.get("active_macro_idx"),
         "active_macro_name": HUB_STATE.get("active_macro_name"),
         "devices": {
-            "console":  {"label": CONFIG.get("AUDIO_TYPE", "콘솔"), "ok": console_ok, "ip": CONFIG.get("AUDIO_IP")},
-            "switcher": {"label": CONFIG.get("SWITCHER_MODEL", "스위처"), "ok": sw_ok, "ip": CONFIG.get("SWITCHER_IP"),
+            "console":  {"label": CONFIG.get("AUDIO_TYPE", "Console"), "ok": console_ok, "ip": CONFIG.get("AUDIO_IP")},
+            "switcher": {"label": CONFIG.get("SWITCHER_MODEL", "Switcher"), "ok": sw_ok, "ip": CONFIG.get("SWITCHER_IP"),
                          "pgm": HUB_STATE.get("switcher_pgm"), "pvw": pvw},
-            "ptz":      {"label": f"PTZ {len(cams)}대", "ok": (all(v for v in cams.values()) if cams and all(v is not None for v in cams.values()) else None), "cams": cams},
-            "light":    {"label": "조명", "ok": _reach_cache.get(CONFIG.get("LIGHT_IP")), "ip": CONFIG.get("LIGHT_IP"), "cue": HUB_STATE.get("light_cue")},
-            "power":    {"label": "전원", "ok": _reach_cache.get(CONFIG.get("POWER_IP")), "ip": CONFIG.get("POWER_IP")},
+            "ptz":      {"label": f"PTZ ×{len(cams)}", "ok": (all(v for v in cams.values()) if cams and all(v is not None for v in cams.values()) else None), "cams": cams},
+            "light":    {"label": "Lighting", "ok": _reach_cache.get(CONFIG.get("LIGHT_IP")), "ip": CONFIG.get("LIGHT_IP"), "cue": HUB_STATE.get("light_cue")},
+            "power":    {"label": "Power", "ok": _reach_cache.get(CONFIG.get("POWER_IP")), "ip": CONFIG.get("POWER_IP")},
         },
     }
 
@@ -686,7 +686,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         cam = int(data.get("cam", 1))
         preset = int(data.get("preset", 1))
         ptz_ctrl.store_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
-        await broadcast({"type": "system", "log": f"📷 CAM {cam} 프리셋 {preset} 저장"})
+        await broadcast({"type": "system", "log": f"📷 CAM {cam} preset {preset} saved"})
 
     elif c_type == "ptz_detail_read":
         _reply_later(websocket, lambda: {"type": "ptz_detail", **ptz_detail.read(
@@ -739,13 +739,13 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         detail = _switcher_detail_obj()
         result = {"type": "switcher_set_result", "key": data.get("key"), "ok": False}
         if not detail:
-            return {**result, "message": "스위처와 연결되어 있지 않아요."}
+            return {**result, "message": "The switcher isn't connected."}
         try:
             detail.execute(str(data.get("key")), data.get("value"), data.get("n", 0))
         except (TypeError, ValueError, KeyError) as e:
             return {**result, "message": str(e)}
         except OSError:
-            return {**result, "message": "스위처로 명령을 보내지 못했어요."}
+            return {**result, "message": "Couldn't send the command to the switcher."}
         return {**result, "ok": True}
 
     elif c_type == "switcher":
@@ -757,7 +757,7 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         cue = float(data.get("cue"))
         send_lighting_cue(cue)
         HUB_STATE["light_cue"] = cue
-        await broadcast({"type": "system", "log": f"💡 조명 큐 {cue:g} 실행"})
+        await broadcast({"type": "system", "log": f"💡 Lighting cue {cue:g}"})
 
     elif c_type == "power":
         send_power_relay(int(data.get("channel")), int(data.get("state")))
@@ -807,9 +807,9 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         entry = PENDING_PLANS.pop(plan_id, None)
         if not entry:
             return {"type": "nl_result", "ok": False, "plan_id": plan_id,
-                    "error": "계획이 만료되었거나 없어요. 다시 미리보기 해주세요."}
+                    "error": "This plan expired. Press Preview again."}
         done = await _run_nl_plan(entry)
-        await broadcast({"type": "system", "log": f"✔ 자연어 명령 실행: {entry['text']}"})
+        await broadcast({"type": "system", "log": f"✔ Command run: {entry['text']}"})
         return {"type": "nl_result", "ok": True, "plan_id": plan_id, "executed": done}
 
     else:

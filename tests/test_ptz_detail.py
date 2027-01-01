@@ -53,10 +53,10 @@ class DetailTests(unittest.TestCase):
         self.assertEqual(self.detail.read(1, "exposure", table)["unsupported"], ["wdr"])
         res = self.detail.set(1, "wdr", 3, table)
         self.assertFalse(res["ok"])
-        self.assertIn("지원하지 않는", res["message"])
+        self.assertIn("doesn't support", res["message"])
         res = self.detail.set(1, "iris", 3, table)  # 자동 노출이라 실행 불가
         self.assertFalse(res["ok"])
-        self.assertIn("지금 모드", res["message"])
+        self.assertIn("current mode", res["message"])
         sent = len(cam.received)
         for key, value in (("iris", 99), ("ae_mode", 7), ("nope", 1), ("iris", None)):
             self.assertFalse(self.detail.set(1, key, value, table)["ok"])
@@ -70,7 +70,7 @@ class DetailTests(unittest.TestCase):
         self.assertFalse(res["ok"])
         res = self.detail.set(1, "contrast", 5, table)
         self.assertTrue(res["ok"])
-        self.assertIn("확인하지 못했어요", res["message"])
+        self.assertIn("couldn't be confirmed", res["message"])
 
     def test_inverted_control(self):
         cam, table = self.camera()

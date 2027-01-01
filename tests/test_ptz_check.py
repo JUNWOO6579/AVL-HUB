@@ -70,8 +70,8 @@ class CheckTests(unittest.TestCase):
         with mock.patch.object(c, "probe_visca", return_value=[]), \
                 mock.patch.object(c, "local_networks", return_value=nets), \
                 mock.patch.object(c, "_web_open", return_value=False):
-            self.assertIn("대역", c.check_camera("192.168.218.163")["message"])
-            self.assertIn("전원", c.check_camera("192.168.219.163")["message"])
+            self.assertIn("subnets", c.check_camera("192.168.218.163")["message"])
+            self.assertIn("power", c.check_camera("192.168.219.163")["message"])
             self.assertTrue(c.check_camera("192.168.219.163", ping=lambda ip: True)["reachable"])
 
 

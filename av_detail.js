@@ -110,51 +110,51 @@ const avDetail = (() => {
     // =================================================================
     // 1. 카메라
     // =================================================================
-    const ON_OFF = [[2, "켬"], [3, "끔"]];
-    const level = v => v === 0 ? "끔" : v;
+    const ON_OFF = [[2, "On"], [3, "Off"]];
+    const level = v => v === 0 ? "Off" : v;
     const signed = v => v - 7 > 0 ? `+${v - 7}` : String(v - 7);
 
     // need: 이 값을 바꿀 수 있는 모드. 카메라가 모드를 알려준 경우에만 잠근다
     const CAM_ITEMS = {
         exposure: [
-            ["ae_mode", "노출 방식", "seg", [[0, "자동"], [3, "수동"], [10, "셔터 우선"], [11, "조리개 우선"], [13, "밝기 우선"]]],
-            ["iris", "조리개", "range", { min: 0, max: 17 }, { ae_mode: [3, 11] }, "수동이나 조리개 우선에서"],
-            ["shutter", "셔터", "range", { min: 0, max: 21 }, { ae_mode: [3, 10] }, "수동이나 셔터 우선에서"],
-            ["gain", "게인", "range", { min: 0, max: 15 }, { ae_mode: [3] }, "수동에서"],
-            ["bright", "밝기 (노출)", "range", { min: 0, max: 31 }, { ae_mode: [13] }, "밝기 우선에서"],
-            ["ev_on", "노출 보정", "seg", ON_OFF, { ae_mode: [0, 10, 11] }, "자동 노출에서"],
-            ["ev", "보정량", "range", { min: 0, max: 14, fmt: signed }, { ae_mode: [0, 10, 11], ev_on: [2] }, "자동 노출에서 보정을 켜면"],
-            ["gain_limit", "게인 상한", "range", { min: 0, max: 15 }],
-            ["backlight", "역광 보정", "seg", ON_OFF],
+            ["ae_mode", "Exposure mode", "seg", [[0, "Auto"], [3, "Manual"], [10, "Shutter priority"], [11, "Iris priority"], [13, "Bright priority"]]],
+            ["iris", "Iris", "range", { min: 0, max: 17 }, { ae_mode: [3, 11] }, "in Manual or Iris priority"],
+            ["shutter", "Shutter", "range", { min: 0, max: 21 }, { ae_mode: [3, 10] }, "in Manual or Shutter priority"],
+            ["gain", "Gain", "range", { min: 0, max: 15 }, { ae_mode: [3] }, "in Manual"],
+            ["bright", "Brightness (exposure)", "range", { min: 0, max: 31 }, { ae_mode: [13] }, "in Bright priority"],
+            ["ev_on", "Exposure comp.", "seg", ON_OFF, { ae_mode: [0, 10, 11] }, "with auto exposure"],
+            ["ev", "Comp. amount", "range", { min: 0, max: 14, fmt: signed }, { ae_mode: [0, 10, 11], ev_on: [2] }, "with auto exposure and comp. on"],
+            ["gain_limit", "Gain limit", "range", { min: 0, max: 15 }],
+            ["backlight", "Backlight comp.", "seg", ON_OFF],
             ["wdr", "WDR", "range", { min: 0, max: 8, fmt: level }],
-            ["flicker", "깜빡임 방지", "seg", [[0, "끔"], [1, "50Hz"], [2, "60Hz"]]],
+            ["flicker", "Anti-flicker", "seg", [[0, "Off"], [1, "50Hz"], [2, "60Hz"]]],
         ],
         color: [
-            ["wb_mode", "화이트밸런스", "select", [[0, "자동"], [3, "원푸시"], [5, "수동 (R/B 게인)"], [32, "색온도 직접"], [1, "실내 (약 3000K)"], [2, "실외 (약 4000K)"],
+            ["wb_mode", "White balance", "select", [[0, "Auto"], [3, "One push"], [5, "Manual (R/B gain)"], [32, "Color temp."], [1, "Indoor (~3000K)"], [2, "Outdoor (~4000K)"],
                 [7, "3500K (AVMatrix)"], [8, "4500K (AVMatrix)"], [4, "5000K (AVMatrix)"], [9, "5500K (AVMatrix)"], [10, "6000K (AVMatrix)"], [6, "6500K (AVMatrix)"], [11, "7000K (AVMatrix)"]]],
-            ["wb_onepush", "원푸시 맞추기", "action", "흰 종이를 비추고 누르기", { wb_mode: [3] }, "원푸시에서"],
-            ["r_gain", "R 게인", "range", { min: 0, max: 255 }, { wb_mode: [5] }, "수동에서"],
-            ["b_gain", "B 게인", "range", { min: 0, max: 255 }, { wb_mode: [5] }, "수동에서"],
-            ["color_temp", "색온도", "range", { min: 0, max: 55, fmt: v => `${2500 + v * 100}K` }, { wb_mode: [32] }, "색온도 직접에서"],
-            ["saturation", "채도", "range", { min: 0, max: 14 }],
-            ["hue", "색조", "range", { min: 0, max: 14, fmt: signed }],
+            ["wb_onepush", "One push WB", "action", "Point at white paper and press", { wb_mode: [3] }, "in One push"],
+            ["r_gain", "R gain", "range", { min: 0, max: 255 }, { wb_mode: [5] }, "in Manual"],
+            ["b_gain", "B gain", "range", { min: 0, max: 255 }, { wb_mode: [5] }, "in Manual"],
+            ["color_temp", "Color temp.", "range", { min: 0, max: 55, fmt: v => `${2500 + v * 100}K` }, { wb_mode: [32] }, "in Color temp."],
+            ["saturation", "Saturation", "range", { min: 0, max: 14 }],
+            ["hue", "Hue", "range", { min: 0, max: 14, fmt: signed }],
         ],
         image: [
-            ["brightness", "밝기 (화면)", "range", { min: 0, max: 14 }],
-            ["contrast", "대비", "range", { min: 0, max: 14 }],
-            ["sharpness", "선명도", "range", { min: 0, max: 15 }],
-            ["nr2d", "2D 노이즈 제거", "range", { min: 0, max: 7, fmt: level }],
-            ["nr3d", "3D 노이즈 제거", "range", { min: 0, max: 8, fmt: level }],
-            ["flip_h", "좌우 반전", "seg", ON_OFF],
-            ["flip_v", "상하 반전", "seg", ON_OFF],
+            ["brightness", "Brightness (picture)", "range", { min: 0, max: 14 }],
+            ["contrast", "Contrast", "range", { min: 0, max: 14 }],
+            ["sharpness", "Sharpness", "range", { min: 0, max: 15 }],
+            ["nr2d", "2D noise reduction", "range", { min: 0, max: 7, fmt: level }],
+            ["nr3d", "3D noise reduction", "range", { min: 0, max: 8, fmt: level }],
+            ["flip_h", "Flip horizontal", "seg", ON_OFF],
+            ["flip_v", "Flip vertical", "seg", ON_OFF],
         ],
         focus: [
-            ["af_mode", "포커스", "seg", [[2, "자동"], [3, "수동"]]],
-            ["af_zone", "자동 초점 영역", "seg", [[0, "위"], [1, "가운데"], [2, "아래"]], { af_mode: [2] }, "자동에서"],
-            ["af_sens", "자동 초점 감도", "seg", [[1, "높음"], [2, "보통"], [3, "낮음"]], { af_mode: [2] }, "자동에서"],
+            ["af_mode", "Focus", "seg", [[2, "Auto"], [3, "Manual"]]],
+            ["af_zone", "AF zone", "seg", [[0, "Top"], [1, "Center"], [2, "Bottom"]], { af_mode: [2] }, "in Auto"],
+            ["af_sens", "AF sensitivity", "seg", [[1, "High"], [2, "Normal"], [3, "Low"]], { af_mode: [2] }, "in Auto"],
         ],
     };
-    const CAM_TABS = [["exposure", "노출"], ["color", "색"], ["image", "화질"], ["focus", "포커스"], ["move", "조작"], ["names", "프리셋 이름"]];
+    const CAM_TABS = [["exposure", "Exposure"], ["color", "Color"], ["image", "Picture"], ["focus", "Focus"], ["move", "Control"], ["names", "Preset names"]];
     // 바꾸면 다른 값까지 같이 바뀌는 항목
     const REREAD = new Set(["ae_mode", "wb_mode", "ev_on", "af_mode"]);
 
@@ -214,8 +214,8 @@ const avDetail = (() => {
 
     function readCam() {
         if (!CAM_ITEMS[cam.tab]) return;
-        if (send({ type: "ptz_detail_read", cam: activePTZCam, group: cam.tab })) camStatus("카메라에서 현재 값을 읽는 중...");
-        else camStatus("허브 서버에 연결되어 있지 않아요.", "bad");
+        if (send({ type: "ptz_detail_read", cam: activePTZCam, group: cam.tab })) camStatus("Reading current values from the camera…");
+        else camStatus("Not connected to the hub.", "bad");
     }
 
     function updateCamRows() {
@@ -224,7 +224,7 @@ const avDetail = (() => {
             if (!ctl) return;
             ctl.set(cam.values[key]);
             const blocked = need && Object.entries(need).some(([k, ok]) => cam.values[k] !== undefined && !ok.includes(cam.values[k]));
-            ctl.disable(cam.unsupported.has(key) ? "카메라 미지원" : blocked ? `${when} 바꿀 수 있어요` : "");
+            ctl.disable(cam.unsupported.has(key) ? "Not supported by camera" : blocked ? `Adjustable ${when}` : "");
         });
     }
 
@@ -245,25 +245,25 @@ const avDetail = (() => {
             updateCamRows();
         }
         const label = (CAM_ITEMS[cam.tab].find(i => i[0] === d.key) || [])[1];
-        camStatus(d.message ? `${label}: ${d.message}` : d.key === "wb_onepush" ? "화이트밸런스를 맞췄어요." : "", d.ok ? "" : "warn");
+        camStatus(d.message ? `${label}: ${d.message}` : d.key === "wb_onepush" ? "White balance set." : "", d.ok ? "" : "warn");
         if (REREAD.has(d.key) && !pending && d.value !== null) readCam();
     }
 
     // 허브에 저장하는 카메라별 설정 (조작 방향, 기본 속도, 프리셋 이름)
     function saveCamOption(key, value) {
-        if (!send({ type: "ptz_cam_option", cam: activePTZCam, key, value })) camStatus("허브 서버에 연결되어 있지 않아요.", "bad");
+        if (!send({ type: "ptz_cam_option", cam: activePTZCam, key, value })) camStatus("Not connected to the hub.", "bad");
     }
 
     function renderCamMove(body) {
         const c = camConf();
-        const yesNo = [[true, "반대로"], [false, "그대로"]];
-        const pan = segment("좌우 조작", yesNo, v => saveCamOption("inv_pan", v));
-        const tilt = segment("상하 조작", yesNo, v => saveCamOption("inv_tilt", v));
-        const speed = slider("기본 속도", { min: 1, max: 18 }, () => {});
+        const yesNo = [[true, "Reversed"], [false, "Normal"]];
+        const pan = segment("Pan direction", yesNo, v => saveCamOption("inv_pan", v));
+        const tilt = segment("Tilt direction", yesNo, v => saveCamOption("inv_tilt", v));
+        const speed = slider("Default speed", { min: 1, max: 18 }, () => {});
         speed.row.querySelector("input").onchange = e => saveCamOption("speed", Number(e.target.value));
         pan.set(Boolean(c.inv_pan)); tilt.set(Boolean(c.inv_tilt)); speed.set(c.speed || 8);
         body.append(pan.row, tilt.row, speed.row,
-            el("div", "avd-help", "천장에 거꾸로 단 카메라처럼 방향 버튼과 화면이 반대로 움직일 때 쓰세요. 이 카메라를 고르면 기본 속도로 시작합니다."));
+            el("div", "avd-help", "Use Reversed when the picture moves opposite to the buttons, for example a ceiling-mounted camera. The default speed is used when you select this camera."));
     }
 
     function renderPresetNames(body) {
@@ -271,10 +271,10 @@ const avDetail = (() => {
         const grid = el("div", "avd-names");
         for (let i = 1; i <= 16; i++) {
             const cell = el("label", "avd-name");
-            cell.append(el("span", "", `P${i}`), textInput(`프리셋 ${i} 이름`, names[i] || "", 20, v => saveCamOption("preset_name", { n: i, name: v })));
+            cell.append(el("span", "", `P${i}`), textInput(`Preset ${i} name`, names[i] || "", 20, v => saveCamOption("preset_name", { n: i, name: v })));
             grid.append(cell);
         }
-        body.append(grid, el("div", "avd-help", "예: 강단 타이트, 찬양팀 풀샷. 비워 두면 번호만 표시합니다."));
+        body.append(grid, el("div", "avd-help", "e.g. Pulpit tight, Band wide. Leave empty to show only the number."));
     }
 
     function onCamOption(d) {
@@ -305,10 +305,10 @@ const avDetail = (() => {
     // =================================================================
     // 2. 비디오 스위처 (ATEM)
     // =================================================================
-    const WIPES = ["왼쪽 → 오른쪽", "위 → 아래", "가로로 열기", "세로로 열기", "네 모서리", "사각형", "마름모", "원", "왼쪽 위 모서리", "오른쪽 위 모서리",
-        "오른쪽 아래 모서리", "왼쪽 아래 모서리", "위 가운데", "오른쪽 가운데", "아래 가운데", "왼쪽 가운데", "왼쪽 위 대각선", "오른쪽 위 대각선"];
+    const WIPES = ["Left → right", "Top → bottom", "Horizontal open", "Vertical open", "Four corners", "Box", "Diamond", "Circle", "Top-left corner", "Top-right corner",
+        "Bottom-right corner", "Bottom-left corner", "Top center", "Right center", "Bottom center", "Left center", "Top-left diagonal", "Top-right diagonal"];
     const STYLE_KEYS = ["mix", "dip", "wipe", "dve"];
-    const KEY_TYPES = [[0, "루마"], [1, "크로마"], [2, "패턴"], [3, "DVE (PIP)"]];
+    const KEY_TYPES = [[0, "Luma"], [1, "Chroma"], [2, "Pattern"], [3, "DVE (PIP)"]];
     const sw = { data: null, signature: "", controls: [] };
     const swQueue = new SendQueue(msg => send({ type: "switcher_set", ...msg }));
     const swSet = (key, value, n = 0) => swQueue.push(`${key}:${n}`, { key, value, n });
@@ -318,7 +318,7 @@ const avDetail = (() => {
         if (s) { s.textContent = text; s.className = `avd-status ${level}`; }
     }
 
-    const inputName = i => i.long || i.short || `입력 ${i.id}`;
+    const inputName = i => i.long || i.short || `Input ${i.id}`;
 
     /** PGM 버튼 이름. ATEM 은 본체에 저장된 이름, 그 외 기종은 허브에 저장한 이름 */
     function switcherInputName(ch) {
@@ -343,7 +343,7 @@ const avDetail = (() => {
     }
 
     function rateSlider(key, fps, n) {
-        return slider("시간", { min: 1, max: 250, fmt: v => `${v}f · ${(v / fps).toFixed(1)}초` }, v => swSet(key, v, n));
+        return slider("Rate", { min: 1, max: 250, fmt: v => `${v}f · ${(v / fps).toFixed(1)}s` }, v => swSet(key, v, n));
     }
 
     function liveButton(text, onClick, isOn) {
@@ -362,7 +362,7 @@ const avDetail = (() => {
         const keyInputs = st.inputs.filter(i => i.me || i.key).map(i => [i.id, inputName(i)]);
 
         // 미리보기 줄 + CUT / AUTO / FTB
-        const bus = card("미리보기 (PVW) 와 전환 실행");
+        const bus = card("Preview (PVW) and transition");
         const row = el("div", "avd-bus");
         meInputs.forEach(([id, name]) => {
             const b = el("button", "avd-src", name);
@@ -374,10 +374,10 @@ const avDetail = (() => {
         const cut = el("button", "avd-big", "CUT"), auto = el("button", "avd-big", "AUTO"), ftb = el("button", "avd-big ftb", "FTB");
         cut.onclick = () => swSet("cut");
         auto.onclick = () => swSet("auto");
-        ftb.title = "화면 전체를 검게 (Fade to Black)";
-        ftb.onclick = () => {
+        ftb.title = "Fade the program output to black";
+        ftb.onclick = async () => {
             const f = sw.data.state.ftb;
-            if (!f.black && !f.moving && !confirm("송출 화면 전체를 검게 만들까요?")) return;
+            if (!f.black && !f.moving && !(await askConfirm("Fade the program output to black?", "Fade to black", true))) return;
             swSet("ftb");
         };
         sw.controls.push(s => { auto.classList.toggle("on", Boolean(s.trans.moving)); ftb.classList.toggle("on", Boolean(s.ftb.black || s.ftb.moving)); });
@@ -387,27 +387,27 @@ const avDetail = (() => {
         root.append(bus);
 
         // 전환
-        const tr = card("전환 효과");
-        const styles = [[0, "믹스"], [1, "딥"], [2, "와이프"], ...(st.has_dve ? [[3, "DVE"]] : [])];
-        bind(tr, segment("종류", styles, v => swSet("style", v)), s => s.trans.style);
+        const tr = card("Transition");
+        const styles = [[0, "Mix"], [1, "Dip"], [2, "Wipe"], ...(st.has_dve ? [[3, "DVE"]] : [])];
+        bind(tr, segment("Type", styles, v => swSet("style", v)), s => s.trans.style);
         const styleKey = STYLE_KEYS[st.trans.style];
         if (styleKey) bind(tr, rateSlider(`${styleKey}_rate`, st.fps), s => s.trans[`${styleKey}_rate`]);
-        else tr.append(el("div", "avd-help", "스팅어 전환은 ATEM Software Control 에서 설정해 주세요."));
-        if (styleKey === "dip") bind(tr, select("거치는 화면", meInputs, v => swSet("dip_input", v)), s => s.trans.dip_input);
+        else tr.append(el("div", "avd-help", "Set up stinger transitions in ATEM Software Control."));
+        if (styleKey === "dip") bind(tr, select("Dip source", meInputs, v => swSet("dip_input", v)), s => s.trans.dip_input);
         if (styleKey === "wipe") {
-            bind(tr, select("모양", WIPES.map((w, i) => [i, w]), v => swSet("wipe_pattern", v)), s => s.trans.wipe_pattern);
-            bind(tr, segment("방향", [[false, "정방향"], [true, "역방향"]], v => swSet("wipe_reverse", v)), s => s.trans.wipe_reverse);
-            bind(tr, slider("테두리 두께", { min: 0, max: 50, fmt: v => `${Math.round(v)}%` }, v => swSet("wipe_width", v)), s => s.trans.wipe_width);
-            bind(tr, slider("테두리 부드럽게", { min: 0, max: 100, fmt: v => `${Math.round(v)}%` }, v => swSet("wipe_softness", v)), s => s.trans.wipe_softness);
+            bind(tr, select("Pattern", WIPES.map((w, i) => [i, w]), v => swSet("wipe_pattern", v)), s => s.trans.wipe_pattern);
+            bind(tr, segment("Direction", [[false, "Normal"], [true, "Reverse"]], v => swSet("wipe_reverse", v)), s => s.trans.wipe_reverse);
+            bind(tr, slider("Border width", { min: 0, max: 50, fmt: v => `${Math.round(v)}%` }, v => swSet("wipe_width", v)), s => s.trans.wipe_width);
+            bind(tr, slider("Border softness", { min: 0, max: 100, fmt: v => `${Math.round(v)}%` }, v => swSet("wipe_softness", v)), s => s.trans.wipe_softness);
         }
         if (st.usk.length) {
-            const r = makeRow("함께 전환"), seg = el("div", "avd-seg");
-            ["배경", ...st.usk.map(k => `키 ${k.n + 1}`)].forEach((name, bit) => {
+            const r = makeRow("Next transition"), seg = el("div", "avd-seg");
+            ["Background", ...st.usk.map(k => `Key ${k.n + 1}`)].forEach((name, bit) => {
                 const b = el("button", "", name);
                 b.onclick = () => {
                     const next = sw.data.state.trans.next ^ (1 << bit);
                     if (next) swSet("next", next);
-                    else swStatus("전환에 포함할 레이어를 하나 이상 남겨 주세요.", "warn");
+                    else swStatus("Keep at least one layer in the transition.", "warn");
                 };
                 sw.controls.push(s => b.classList.toggle("on", Boolean(s.trans.next & (1 << bit))));
                 seg.append(b);
@@ -416,7 +416,7 @@ const avDetail = (() => {
             tr.append(r);
         }
         const ftbRate = rateSlider("ftb_rate", st.fps);
-        ftbRate.row.firstChild.textContent = "FTB 시간";
+        ftbRate.row.firstChild.textContent = "FTB rate";
         bind(tr, ftbRate, s => s.ftb.rate);
         root.append(tr);
 
@@ -424,31 +424,31 @@ const avDetail = (() => {
         st.dsk.forEach((k, i) => root.append(buildDsk(k, i, meInputs, keyInputs, st)));
 
         if (st.aux.length) {
-            const aux = card("출력 (AUX)");
+            const aux = card("Outputs (AUX)");
             const options = st.inputs.filter(i => i.aux).map(i => [i.id, inputName(i)]);
-            st.aux.forEach((a, i) => bind(aux, select(`출력 ${a.n + 1}`, options, v => swSet("aux", v, a.n)), s => (s.aux[i] || {}).source));
+            st.aux.forEach((a, i) => bind(aux, select(`Output ${a.n + 1}`, options, v => swSet("aux", v, a.n)), s => (s.aux[i] || {}).source));
             root.append(aux);
         }
         root.append(buildNames(st.inputs.filter(i => i.external).map(i => ({ n: i.id, long: i.long, short: i.short })), true));
     }
 
     function lumaControls(parent, prefix, n, get) {
-        bind(parent, segment("미리 곱한 키", [[true, "켬"], [false, "끔"]], v => swSet(`${prefix}_premult`, v, n)), s => get(s).premult);
+        bind(parent, segment("Pre-multiplied", [[true, "On"], [false, "Off"]], v => swSet(`${prefix}_premult`, v, n)), s => get(s).premult);
         const pct = { min: 0, max: 100, step: 0.5, fmt: v => `${Number(v).toFixed(1)}%` };
-        const clip = bind(parent, slider("클립", pct, v => swSet(`${prefix}_clip`, v, n)), s => get(s).clip);
-        const gain = bind(parent, slider("게인", pct, v => swSet(`${prefix}_gain`, v, n)), s => get(s).gain);
-        sw.controls.push(s => [clip, gain].forEach(c => c.disable(get(s).premult ? "미리 곱한 키를 끄면 바꿀 수 있어요" : "")));
-        bind(parent, segment("반전", [[true, "켬"], [false, "끔"]], v => swSet(`${prefix}_invert`, v, n)), s => get(s).invert);
+        const clip = bind(parent, slider("Clip", pct, v => swSet(`${prefix}_clip`, v, n)), s => get(s).clip);
+        const gain = bind(parent, slider("Gain", pct, v => swSet(`${prefix}_gain`, v, n)), s => get(s).gain);
+        sw.controls.push(s => [clip, gain].forEach(c => c.disable(get(s).premult ? "Adjustable when Pre-multiplied is off" : "")));
+        bind(parent, segment("Invert", [[true, "On"], [false, "Off"]], v => swSet(`${prefix}_invert`, v, n)), s => get(s).invert);
     }
 
     function buildUsk(k, i, meInputs, keyInputs, st) {
-        const c = card(`키 ${k.n + 1} (업스트림)`);
+        const c = card(`Key ${k.n + 1} (upstream)`);
         const get = s => s.usk[i] || {};
         c.firstChild.append(liveButton("ON AIR", () => swSet("usk_onair", !get(sw.data.state).onair, k.n), s => Boolean(get(s).onair)));
-        bind(c, segment("종류", KEY_TYPES.filter(([t]) => t !== 3 || st.has_dve), v => swSet("usk_type", v, k.n)), s => get(s).type);
-        bind(c, select("채울 화면", meInputs, v => swSet("usk_fill", v, k.n)), s => get(s).fill);
+        bind(c, segment("Type", KEY_TYPES.filter(([t]) => t !== 3 || st.has_dve), v => swSet("usk_type", v, k.n)), s => get(s).type);
+        bind(c, select("Fill source", meInputs, v => swSet("usk_fill", v, k.n)), s => get(s).fill);
         if (k.type === 0) {
-            bind(c, select("키 신호", keyInputs, v => swSet("usk_key", v, k.n)), s => get(s).key);
+            bind(c, select("Key source", keyInputs, v => swSet("usk_key", v, k.n)), s => get(s).key);
             lumaControls(c, "usk", k.n, get);
         } else if (k.type === 3) {
             const pip = patch => {
@@ -456,8 +456,8 @@ const avDetail = (() => {
                 Object.assign(g, patch);  // 세 값을 한 번에 보내므로 직전에 만진 값을 기억해 둔다
                 swSet("usk_pip", { size: g.size, x: g.x, y: g.y }, k.n);
             };
-            const r = makeRow("위치"), seg = el("div", "avd-seg");
-            [["왼쪽 위", -1, 1], ["오른쪽 위", 1, 1], ["왼쪽 아래", -1, -1], ["오른쪽 아래", 1, -1], ["가운데", 0, 0]].forEach(([name, dx, dy]) => {
+            const r = makeRow("Position"), seg = el("div", "avd-seg");
+            [["Top left", -1, 1], ["Top right", 1, 1], ["Bottom left", -1, -1], ["Bottom right", 1, -1], ["Center", 0, 0]].forEach(([name, dx, dy]) => {
                 const b = el("button", "", name);
                 b.onclick = () => {
                     const size = Math.min(get(sw.data.state).size || 0.3, 0.9);  // 화면 안쪽 여백 5%
@@ -468,40 +468,40 @@ const avDetail = (() => {
             });
             r.append(seg);
             c.append(r);
-            bind(c, slider("크기", { min: 0.05, max: 1, step: 0.01, fmt: v => `${Math.round(v * 100)}%` }, v => pip({ size: v })), s => get(s).size);
-            bind(c, slider("가로", { min: -16, max: 16, step: 0.1, fmt: v => Number(v).toFixed(1) }, v => pip({ x: v })), s => get(s).x);
-            bind(c, slider("세로", { min: -9, max: 9, step: 0.1, fmt: v => Number(v).toFixed(1) }, v => pip({ y: v })), s => get(s).y);
-            bind(c, segment("테두리", [[true, "켬"], [false, "끔"]], v => swSet("usk_border", v, k.n)), s => get(s).border);
+            bind(c, slider("Size", { min: 0.05, max: 1, step: 0.01, fmt: v => `${Math.round(v * 100)}%` }, v => pip({ size: v })), s => get(s).size);
+            bind(c, slider("X", { min: -16, max: 16, step: 0.1, fmt: v => Number(v).toFixed(1) }, v => pip({ x: v })), s => get(s).x);
+            bind(c, slider("Y", { min: -9, max: 9, step: 0.1, fmt: v => Number(v).toFixed(1) }, v => pip({ y: v })), s => get(s).y);
+            bind(c, segment("Border", [[true, "On"], [false, "Off"]], v => swSet("usk_border", v, k.n)), s => get(s).border);
         } else {
-            c.append(el("div", "avd-help", "크로마와 패턴의 세부 값은 ATEM Software Control 에서 맞춰 주세요. 여기서는 켜고 끄기와 화면 선택만 됩니다."));
+            c.append(el("div", "avd-help", "Fine-tune chroma and pattern keys in ATEM Software Control. Here you can turn keys on/off and pick sources."));
         }
         return c;
     }
 
     function buildDsk(k, i, meInputs, keyInputs, st) {
-        const c = card(`자막 키 ${k.n + 1} (다운스트림)`);
+        const c = card(`Downstream key ${k.n + 1}`);
         const get = s => s.dsk[i] || {};
         const auto = el("button", "avd-live auto", "AUTO");
-        auto.title = "정해 둔 시간 동안 서서히 켜고 끄기";
+        auto.title = "Fade on/off over the set rate";
         auto.onclick = () => swSet("dsk_auto", null, k.n);
         sw.controls.push(s => auto.classList.toggle("on", Boolean(get(s).moving)));
         c.firstChild.append(auto, liveButton("ON AIR", () => swSet("dsk_onair", !get(sw.data.state).onair, k.n), s => Boolean(get(s).onair)));
         bind(c, rateSlider("dsk_rate", st.fps, k.n), s => get(s).rate);
-        bind(c, segment("전환과 함께", [[true, "켬"], [false, "끔"]], v => swSet("dsk_tie", v, k.n)), s => get(s).tie);
-        bind(c, select("채울 화면", meInputs, v => swSet("dsk_fill", v, k.n)), s => get(s).fill);
-        bind(c, select("키 신호", keyInputs, v => swSet("dsk_key", v, k.n)), s => get(s).key);
+        bind(c, segment("Tie", [[true, "On"], [false, "Off"]], v => swSet("dsk_tie", v, k.n)), s => get(s).tie);
+        bind(c, select("Fill source", meInputs, v => swSet("dsk_fill", v, k.n)), s => get(s).fill);
+        bind(c, select("Key source", keyInputs, v => swSet("dsk_key", v, k.n)), s => get(s).key);
         lumaControls(c, "dsk", k.n, get);
         return c;
     }
 
     function buildNames(list, isAtem) {
-        const c = card("입력 이름");
+        const c = card("Input names");
         list.forEach(({ n, long, short }) => {
-            const r = makeRow(`입력 ${n}`), box = el("div", "avd-nameset");
+            const r = makeRow(`Input ${n}`), box = el("div", "avd-nameset");
             const save = key => v => isAtem ? swSet(key, v, n) : send({ type: "switcher_input_name", n, name: v });
-            box.append(textInput(`입력 ${n} 이름`, long || "", 20, save("name_long")));
+            box.append(textInput(`Input ${n} name`, long || "", 20, save("name_long")));
             if (isAtem) {
-                const s = textInput(`입력 ${n} 짧은 이름`, short || "", 4, save("name_short"));
+                const s = textInput(`Input ${n} short name`, short || "", 4, save("name_short"));
                 s.classList.add("short");
                 box.append(s);
             }
@@ -509,8 +509,8 @@ const avDetail = (() => {
             c.append(r);
         });
         c.append(el("div", "avd-help", isAtem
-            ? "ATEM 본체에 저장되고 멀티뷰에도 표시됩니다. 긴 이름은 한글 6자(영문 20자), 짧은 이름은 한글 1자(영문 4자)까지예요."
-            : "허브 화면에만 표시되는 이름입니다."));
+            ? "Saved on the ATEM and shown on the multiview. Long names up to 20 characters, short names up to 4."
+            : "These names are shown only in the hub."));
         return c;
     }
 
@@ -521,8 +521,8 @@ const avDetail = (() => {
             sw.signature = "";
             sw.controls = [];
             root.innerHTML = "";
-            if (d.atem) return swStatus("ATEM 과 연결되면 세부 설정이 여기에 나타납니다.", "warn");
-            swStatus("이 기종은 허브에서 입력 선택만 할 수 있어요. 전환 효과와 키어는 ATEM 에서만 바꿀 수 있습니다.");
+            if (d.atem) return swStatus("Settings appear here once the ATEM is connected.", "warn");
+            swStatus("For this model the hub can only select inputs. Change transitions and keys on the switcher itself.");
             const names = currentSwitcherConf.input_names || {};
             const count = (switcherCatalog[currentSwitcherConf.model] || { channels: 4 }).channels;
             root.append(buildNames(Array.from({ length: count }, (_, i) => ({ n: i + 1, long: names[i + 1] })), false));

@@ -28,14 +28,14 @@ SCAN_SECONDS = 3.0
 
 # 종류(kind): mixer / switcher / ptz / lighting / recorder / streaming / video / unknown
 KIND_LABELS = {
-    "mixer": "음향 믹서",
-    "switcher": "비디오 스위처",
-    "ptz": "PTZ 카메라",
-    "lighting": "조명",
-    "recorder": "녹화기",
-    "streaming": "송출/스트리밍",
-    "video": "영상 장비",
-    "unknown": "알 수 없음",
+    "mixer": "Audio mixer",
+    "switcher": "Video switcher",
+    "ptz": "PTZ camera",
+    "lighting": "Lighting",
+    "recorder": "Recorder",
+    "streaming": "Streaming",
+    "video": "Video device",
+    "unknown": "Unknown",
 }
 
 
@@ -148,7 +148,7 @@ def discover_wing(addrs, seconds, add):
             info = parse_wing_reply(data)
             if info:
                 add(info["ip"] or src, kind="mixer", vendor="Behringer", model=f"WING ({info['model']})",
-                    name=info["name"], via="WING 검색", port=2223, console_type="WING", brand="Behringer")
+                    name=info["name"], via="WING discovery", port=2223, console_type="WING", brand="Behringer")
         _collect(s, seconds, h)
     finally:
         s.close()

@@ -16,7 +16,7 @@ import time
 from discovery import local_networks
 
 CANDIDATES = [(1259, "raw"), (52381, "sony"), (52381, "raw"), (3001, "raw")]
-PROTO_LABELS = {"raw": "VISCA raw", "sony": "Sony 헤더"}
+PROTO_LABELS = {"raw": "VISCA raw", "sony": "Sony header"}
 CHECK_SECONDS = 1.5
 
 INQUIRIES = [bytes.fromhex("81090400FF"), bytes.fromhex("81090002FF")]  # CAM_PowerInq, CAM_VersionInq
@@ -90,7 +90,7 @@ def check_camera(ip: str, port=None, proto=None, ping=None) -> dict:
         if addr.is_multicast or addr.is_unspecified or addr == ipaddress.IPv4Address("255.255.255.255"):
             raise ValueError
     except ValueError:
-        return {"ok": False, "ip": ip, "message": "카메라 IP 주소를 확인해 주세요."}
+        return {"ok": False, "ip": ip, "message": "Check the camera IP address."}
 
     candidates = list(CANDIDATES)
     try:
@@ -104,17 +104,17 @@ def check_camera(ip: str, port=None, proto=None, ping=None) -> dict:
     if found:
         p, pr = found[0]
         return {"ok": True, "ip": ip, "port": p, "proto": pr,
-                "message": f"카메라가 응답했어요 (UDP {p}, {PROTO_LABELS[pr]})."}
+                "message": f"The camera answered (UDP {p}, {PROTO_LABELS[pr]})."}
 
     if _web_open(ip) or (ping and ping(ip)):
-        msg = ("네트워크에는 있지만 VISCA 응답이 없어요. 카메라 웹 설정에서 VISCA over IP 가 켜져 있는지와 "
-               "포트 번호를 확인해 주세요. 응답을 보내지 않는 기종이면 UDP 1259, raw 로 저장한 뒤 직접 움직여 보세요.")
+        msg = ("The camera is on the network but doesn't answer VISCA. In the camera's web settings, check that VISCA over IP is on "
+               "and check the port. Some models never answer: save UDP 1259, raw and try moving it.")
         return {"ok": False, "ip": ip, "reachable": True, "message": msg}
 
     nets = local_networks()
     if nets and not any(addr in net for _, net in nets):
         hub = ", ".join(i for i, _ in nets)
-        msg = f"허브({hub})와 카메라({ip})의 네트워크 대역이 달라요. IP 앞 세 자리를 맞춰 주세요."
+        msg = f"The hub ({hub}) and the camera ({ip}) are on different subnets. Make the first three parts of the IP match."
     else:
-        msg = "카메라가 응답하지 않아요. 전원, 랜선, IP 주소를 확인해 주세요."
+        msg = "The camera doesn't answer. Check power, the network cable and the IP address."
     return {"ok": False, "ip": ip, "reachable": False, "message": msg}

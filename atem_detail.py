@@ -166,14 +166,14 @@ class AtemDetail:
         def num(lo, hi, scale=1):
             v = float(value)
             if not lo <= v <= hi:
-                raise ValueError(f"{lo}~{hi} 사이 값만 쓸 수 있어요.")
+                raise ValueError(f"Value must be between {lo} and {hi}.")
             return int(round(v * scale))
 
         def src(flag=None):
             v = int(value)
             info = self.inputs.get(v)
             if info is None or (flag == "me" and not info["me"] & 1) or (flag == "aux" and not info["avail"] & 1):
-                raise ValueError("이 스위처에 없는 입력이에요.")
+                raise ValueError("This switcher has no such input.")
             return v
 
         rate = lambda: num(1, 250)
@@ -185,13 +185,13 @@ class AtemDetail:
         if key == "auto": return "DAut", bytes(4)
         if key == "style":
             if int(value) == 3 and not self.top["dve"]:
-                raise ValueError("이 스위처에는 DVE 전환이 없어요.")
+                raise ValueError("This switcher has no DVE transition.")
             return "CTTp", bytes([1, 0, num(0, 3), 0])
         if key == "next":
             allowed = (1 << (1 + self.usk_count)) - 1
             v = int(value)
             if not v or v & ~allowed:
-                raise ValueError("전환에 포함할 레이어를 하나 이상 골라 주세요.")
+                raise ValueError("Pick at least one layer for the transition.")
             return "CTTp", bytes([2, 0, 0, v])
         if key == "mix_rate": return "CTMx", bytes([0, rate(), 0, 0])
         if key == "dip_rate": return "CTDp", struct.pack(">BBBxHxx", 1, 0, rate(), 0)
@@ -214,12 +214,12 @@ class AtemDetail:
         # 업스트림 키어
         if key.startswith("usk_"):
             if n not in self.usk or n >= self.usk_count:
-                raise ValueError("없는 키어예요.")
+                raise ValueError("No such keyer.")
             k = key[4:]
             if k == "onair": return "CKOn", bytes([0, n, flag(), 0])
             if k == "type":
                 if int(value) == 3 and not self.top["dve"]:
-                    raise ValueError("이 스위처에는 DVE 가 없어요.")
+                    raise ValueError("This switcher has no DVE.")
                 return "CKTp", bytes([1, 0, n, num(0, 3), 0, 0, 0, 0])
             if k == "fill": return "CKeF", struct.pack(">BBH", 0, n, src("me"))
             if k == "key": return "CKeC", struct.pack(">BBH", 0, n, src())
@@ -228,7 +228,7 @@ class AtemDetail:
             if k == "pip":  # 크기와 위치를 한 번에. 화면은 가로 -16~16, 세로 -9~9
                 size, x, y = (float(value[i]) for i in ("size", "x", "y"))
                 if not (0.05 <= size <= 1 and -32 <= x <= 32 and -18 <= y <= 18):
-                    raise ValueError("PIP 크기나 위치가 범위를 벗어났어요.")
+                    raise ValueError("PIP size or position is out of range.")
                 s, x, y = (int(round(v * 1000)) for v in (size, x, y))
                 return "CKDV", struct.pack(">IBBxxIIii", 0b1111, 0, n, s, s, x, y) + bytes(40)
             if k == "border":
@@ -237,7 +237,7 @@ class AtemDetail:
         # 다운스트림 키어
         if key.startswith("dsk_"):
             if n not in self.dsk or n >= self.top["dsk"]:
-                raise ValueError("없는 키어예요.")
+                raise ValueError("No such keyer.")
             k = key[4:]
             if k == "onair": return "CDsL", bytes([n, flag(), 0, 0])
             if k == "auto": return "DDsA", bytes([0, n, 0, 0]) if self.version >= V8_0_1 else bytes([n, 0, 0, 0])
@@ -250,19 +250,19 @@ class AtemDetail:
 
         if key == "aux":
             if n not in self.aux or n >= self.top["aux"]:
-                raise ValueError("없는 AUX 출력이에요.")
+                raise ValueError("No such AUX output.")
             return "CAuS", struct.pack(">BBH", 1, n, src("aux"))
         if key in ("name_long", "name_short"):
             if n not in self.inputs:
-                raise ValueError("이 스위처에 없는 입력이에요.")
+                raise ValueError("This switcher has no such input.")
             text = str(value or "").strip()
             if not text:
-                raise ValueError("이름을 입력해 주세요.")
+                raise ValueError("Enter a name.")
             long = key == "name_long"
             return "CInL", (struct.pack(">BxH", 1 if long else 2, n)
                             + (fit_utf8(text, 20) if long else bytes(20))
                             + (bytes(4) if long else fit_utf8(text, 4)) + bytes(4))
-        raise ValueError("알 수 없는 항목이에요.")
+        raise ValueError("Unknown setting.")
 
     @staticmethod
     def _luma(k, n, num, flag, me_bytes):

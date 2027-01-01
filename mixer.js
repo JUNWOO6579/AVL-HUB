@@ -327,13 +327,13 @@ function renderBusRow() {
 function updateBusName(target) {
     if (!target) return;
     const el = $(`#mx-buses button[data-target="${CSS.escape(target)}"] span`);
-    if (el) el.textContent = state.values[`${target}|name`] || (target === "main/1" ? "메인 믹스" : "");
+    if (el) el.textContent = state.values[`${target}|name`] || (target === "main/1" ? "Main mix" : "");
 }
 function selectBus(n) {
     state.bus = n;
     document.querySelectorAll("#mx-buses button").forEach((b, i) => b.classList.toggle("on", i === n));
     document.body.classList.toggle("bus-mode", n > 0);
-    $("#mx-mode").textContent = n ? `페이더가 BUS ${n} 센드를 조절합니다` : "";
+    $("#mx-mode").textContent = n ? `Faders set the send to BUS ${n}` : "";
     renderMaster();
     strips.forEach(st => touchStrip(st.target));
     send({ type: "mixer_names_get", targets: [masterTarget()] });
@@ -614,7 +614,7 @@ function onSchema(m) {
 function applySchema(m) {
     state.schema = {};
     m.params.forEach(p => { state.schema[p.key] = p; });
-    $("#mx-note").textContent = m.verified ? "" : "이 기종의 상세 제어는 실기 검증 전입니다";
+    $("#mx-note").textContent = m.verified ? "" : "Detailed control for this model has not been tested on real hardware yet";
     buildControls(m.params);
     // 1.5초 안에 값이 하나도 안 온 카드는 '미지원'으로 표시
     setTimeout(markEmptyCards, 1500);

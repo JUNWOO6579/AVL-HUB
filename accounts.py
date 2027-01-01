@@ -93,7 +93,7 @@ def check_pw(pw, stored: str) -> bool:
 
 def _check_new_pw(pw):
     if not isinstance(pw, str) or not MIN_PW <= len(pw) <= MAX_PW:
-        raise AuthError(f"비밀번호는 {MIN_PW}자 이상 {MAX_PW}자 이하로 정해 주세요.")
+        raise AuthError(f"Passwords must be {MIN_PW} to {MAX_PW} characters.")
 
 
 def _token_hash(token: str) -> str:
@@ -128,7 +128,7 @@ class AccountStore:
                         data = json.load(f)
                     data["join_code"], data["users"], data["sessions"]
                 except (ValueError, KeyError, TypeError) as e:
-                    raise AuthError(f"계정 파일이 손상됐어요: {self.path}", 500) from e
+                    raise AuthError(f"The account file is damaged: {self.path}", 500) from e
                 self._cache, self._stamp = data, stamp
             return self._cache
 
@@ -170,7 +170,7 @@ class AccountStore:
                            if (recent := [t for t in v if now - t < TRY_WINDOW_SEC])}
             tries = self._tries.setdefault(ip, [])
             if len(tries) >= MAX_TRIES:
-                raise AuthError("여러 번 틀려서 잠시 막혔어요. 5분 뒤에 다시 해 주세요.", 429)
+                raise AuthError("Too many failed attempts. Try again in 5 minutes.", 429)
             tries.append(now)
         return now
 
@@ -202,19 +202,19 @@ class AccountStore:
         """계정을 만들고 바로 로그인. 세션 토큰 반환"""
         uid = normalize_id(uid)
         if not ID_RE.fullmatch(uid):
-            raise AuthError("아이디는 2~32자로, 글자·숫자와 . _ - 만 쓸 수 있어요.")
+            raise AuthError("Usernames are 2–32 characters: letters, numbers and . _ - only.")
         _check_new_pw(pw)
         stamp = self._begin_try(ip)
         if not hmac.compare_digest(normalize_code(code), normalize_code(self.join_code())):
-            raise AuthError("가입 코드가 맞지 않아요.", 403)
+            raise AuthError("That join code isn't right.", 403)
         self._end_try(ip, stamp)
         pw_hash = hash_pw(pw)
         with self._edit() as data:
             # 해시를 계산하는 사이 코드가 바뀌었을 수 있어 저장 직전에 다시 확인
             if not hmac.compare_digest(normalize_code(code), normalize_code(data["join_code"])):
-                raise AuthError("가입 코드가 맞지 않아요.", 403)
+                raise AuthError("That join code isn't right.", 403)
             if uid in data["users"]:
-                raise AuthError("이미 있는 아이디예요.", 409)
+                raise AuthError("That username is taken.", 409)
             data["users"][uid] = {"pw": pw_hash, "created": int(time.time())}
             return self._open_session(data, uid)
 
@@ -228,11 +228,11 @@ class AccountStore:
         pw_hash = user["pw"] if user else self._dummy_hash
         ok = len(str(pw or "")) <= MAX_PW and check_pw(pw, pw_hash)
         if not (ok and user):
-            raise AuthError("아이디 또는 비밀번호가 맞지 않아요.", 401)
+            raise AuthError("Wrong username or password.", 401)
         self._end_try(ip, stamp)
         with self._edit() as data:
             if data["users"].get(uid, {}).get("pw") != pw_hash:
-                raise AuthError("아이디 또는 비밀번호가 맞지 않아요.", 401)
+                raise AuthError("Wrong username or password.", 401)
             return self._open_session(data, uid)
 
     def set_password(self, uid, pw):
@@ -241,17 +241,17 @@ class AccountStore:
         pw_hash = hash_pw(pw)
         with self._edit() as data:
             if uid not in data["users"]:
-                raise AuthError("없는 아이디예요.", 404)
+                raise AuthError("No such user.", 404)
             data["users"][uid]["pw"] = pw_hash
             data["sessions"] = {k: s for k, s in data["sessions"].items() if s["user"] != uid}
 
     def remove(self, uid, by):
         uid = normalize_id(uid)
         if uid == by:
-            raise AuthError("지금 로그인한 계정은 지울 수 없어요.")
+            raise AuthError("You can't remove the account you're signed in with.")
         with self._edit() as data:
             if data["users"].pop(uid, None) is None:
-                raise AuthError("없는 아이디예요.", 404)
+                raise AuthError("No such user.", 404)
 
     # ---------------------------------------------------------------- 세션
     @staticmethod
@@ -306,25 +306,25 @@ class AuthApiMixin:
         try:
             # JSON 만 받는다: 다른 사이트의 <form> 으로는 이 형식을 보낼 수 없다
             if self.headers.get_content_type() != "application/json":
-                raise AuthError("잘못된 요청이에요.", 415)
+                raise AuthError("Bad request.", 415)
             try:
                 size = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 size = -1
             if not 0 <= size <= 4096:
-                raise AuthError("잘못된 요청이에요.", 413)
+                raise AuthError("Bad request.", 413)
             try:
                 body = json.loads(self.rfile.read(size) or b"{}")
             except ValueError:
                 body = None
             if not isinstance(body, dict):
-                raise AuthError("잘못된 요청이에요.")
+                raise AuthError("Bad request.")
             status, (reply, cookie) = 200, self._auth_api(self.path.split("?")[0], body)
         except AuthError as e:
             status, reply = e.status, {"error": str(e)}
         except OSError as e:
             print(f"[AUTH ERR] {e}", flush=True)
-            status, reply = 500, {"error": "계정 파일을 읽거나 쓰지 못했어요. 서버 로그를 확인해 주세요."}
+            status, reply = 500, {"error": "Couldn't read or write the account file. Check the hub log."}
 
         payload = json.dumps(reply, ensure_ascii=False).encode()
         self.send_response(status)
@@ -357,14 +357,14 @@ class AuthApiMixin:
         # 여기부터는 로그인한 사람만
         user = store.session_user(token)
         if not user:
-            raise AuthError("로그인이 필요해요.", 401)
+            raise AuthError("Please sign in.", 401)
         if path == "/api/auth/new-code":
             store.renew_code()
         elif path == "/api/auth/remove":
             store.remove(body.get("id"), by=user)
             print(f"[AUTH] 계정 삭제: {normalize_id(body.get('id'))} (by {user})", flush=True)
         elif path != "/api/auth/members":
-            raise AuthError("없는 주소예요.", 404)
+            raise AuthError("Not found.", 404)
         return {"user": user, "code": store.join_code(), "members": store.members()}, None
 
 
@@ -381,7 +381,7 @@ def main(argv):
     elif cmd == "passwd" and len(argv) == 2:
         pw = getpass.getpass("새 비밀번호: ")
         if pw != getpass.getpass("한 번 더: "):
-            raise AuthError("두 비밀번호가 달라요.")
+            raise AuthError("The passwords don't match.")
         store.set_password(argv[1], pw)
         print("바꿨어요. 이 계정으로 로그인한 기기는 모두 로그아웃됩니다.")
     else:

@@ -27,9 +27,9 @@ class Item:
         v = int(value)
         if self.choices is not None:
             if v not in self.choices:
-                raise ValueError("선택할 수 없는 값이에요.")
+                raise ValueError("That value can't be selected.")
         elif not self.lo <= v <= self.hi:
-            raise ValueError(f"{self.lo}~{self.hi} 사이 값만 쓸 수 있어요.")
+            raise ValueError(f"Value must be between {self.lo} and {self.hi}.")
         n = {"n2": 2, "n4": 4}.get(self.kind)
         return self.set + (bytes([v]) if n is None else bytes((v >> 4 * i) & 0x0F for i in reversed(range(n))))
 
@@ -163,8 +163,8 @@ class SerialLink:
 
 def _error_text(code: int) -> str:
     if code == 0x41:
-        return "지금 모드에서는 바꿀 수 없는 항목이에요."
-    return "이 카메라가 지원하지 않는 항목이거나 값이에요."
+        return "This setting can't be changed in the current mode."
+    return "This camera doesn't support that setting or value."
 
 
 def inquire(link, item: Item):
@@ -220,11 +220,11 @@ class PTZDetail:
             if not self.ptz.ser or not self.ptz.ser.is_open:
                 self.ptz.init_serial()
             if not self.ptz.ser or not self.ptz.ser.is_open:
-                raise ConnectionError("RS422 포트를 열 수 없어요.")
+                raise ConnectionError("Couldn't open the RS422 port.")
             return SerialLink(self.ptz.ser, cam), self.ptz.io_lock
         info = cam_table.get(str(cam)) or {}
         if not info.get("ip"):
-            raise ConnectionError("카메라 IP 가 없어요. 먼저 카메라 설정을 저장해 주세요.")
+            raise ConnectionError("No camera IP yet. Save the camera connection first.")
         with self._guard:
             lock = self._cam_locks.setdefault(str(cam), threading.Lock())
         return UdpLink(info["ip"], info.get("port", 52381), info.get("proto"), self._next_seq), lock
@@ -232,7 +232,7 @@ class PTZDetail:
     def read(self, cam, group, cam_table) -> dict:
         out = {"cam": cam, "group": group, "ok": False, "values": {}, "unsupported": []}
         if group not in GROUPS:
-            return {**out, "message": "알 수 없는 항목이에요."}
+            return {**out, "message": "Unknown setting."}
         link = None
         try:
             link, lock = self._open(cam, cam_table)
@@ -259,8 +259,8 @@ class PTZDetail:
                 link.close()
         if not out["ok"]:
             out["unsupported"] = []
-            out["message"] = ("카메라가 현재 값을 알려주지 않아요. 전원과 IP, 포트를 확인해 주세요. "
-                              "원래 응답하지 않는 기종이면 값을 바꿔 보낼 수는 있어요.")
+            out["message"] = ("The camera didn't report its current values. Check power, IP and port. "
+                              "If this model never answers, you can still send changes.")
         return out
 
     def set(self, cam, key, value, cam_table) -> dict:
@@ -273,7 +273,7 @@ class PTZDetail:
             elif key in ACTIONS:
                 body = ACTIONS[key]
             else:
-                raise ValueError("알 수 없는 항목이에요.")
+                raise ValueError("Unknown setting.")
             link, lock = self._open(cam, cam_table)
             with lock:
                 state, error = command(link, body)
@@ -287,8 +287,8 @@ class PTZDetail:
         if state == "error":
             return {**out, "message": error}
         if out["value"] is not None and out["value"] != int(value):
-            return {**out, "message": "카메라가 이 값을 받지 않았어요. 카메라의 현재 값으로 되돌렸어요."}
+            return {**out, "message": "The camera rejected that value. Showing the camera's current value again."}
         out["ok"] = True
         if state == "silent" and out["value"] is None:
-            out["message"] = "보냈지만 카메라 응답이 없어 적용됐는지는 확인하지 못했어요."
+            out["message"] = "Sent, but the camera didn't answer, so it couldn't be confirmed."
         return out

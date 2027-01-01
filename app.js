@@ -242,6 +242,7 @@ function switchView(viewName) {
     const activeNav = document.querySelector(`.nav-item[data-view="${viewName}"]`);
     if (activeNav) activeNav.classList.add('active');
 
+    avDetail.onView(viewName);
     if (viewName === 'overview') renderMacros();
     if (viewName === 'scheduler') renderSchedules();
     // 믹서 탭을 볼 때만 콘솔을 띄운다 (안 볼 때 미터 스트림과 연결을 남기지 않게)
@@ -755,6 +756,7 @@ function updatePTZCamConfigPanel() {
     if (ipInput) ipInput.value = camData.ip || "";
     if (portInput) portInput.value = camData.port || 52381;
     const protoSel = document.getElementById("ptz-target-proto");
+    avDetail.onCamShown();
     if (protoSel) protoSel.value = camData.proto || "raw";
 }
 
@@ -879,7 +881,8 @@ function renderPTZPresets() {
             border: 1px solid ${isActive ? "var(--accent-orange)" : "var(--border)"};
             cursor: pointer;
         `;
-        btn.innerHTML = `<span>P${i}</span><span style="font-size: 10px; opacity: 0.7;">프리셋 ${i}</span>`;
+        const presetName = (((currentServerConfig.PTZ_CAMERAS || {})[String(activePTZCam)] || {}).preset_names || {})[i];
+        btn.innerHTML = `<span>P${i}</span><span style="font-size: ${presetName ? 11 : 10}px; opacity: ${presetName ? 1 : 0.7};">${escHtml(presetName || `프리셋 ${i}`)}</span>`;
         const storeMode = document.getElementById("ptz-store-mode")?.checked;
         if (storeMode) btn.classList.add("ptz-preset-store");
         btn.onclick = () => {
@@ -946,7 +949,7 @@ function renderSwitcherChannels() {
         const btn = document.createElement("button");
         btn.className = "switcher-btn" + (ch === currentActiveSwitcherChannel ? " active" : "") + (ch === currentPreviewChannel ? " pvw" : "");
         btn.id = `btn-cam-${ch}`;
-        btn.innerHTML = `<div>CAM ${ch}</div><span class="badge">${ch === currentActiveSwitcherChannel ? "PGM · " : ch === currentPreviewChannel ? "PVW · " : ""}INPUT ${ch}</span>`;
+        btn.innerHTML = `<div>${escHtml(avDetail.switcherInputName(ch) || `CAM ${ch}`)}</div><span class="badge">${ch === currentActiveSwitcherChannel ? "PGM · " : ch === currentPreviewChannel ? "PVW · " : ""}INPUT ${ch}</span>`;
         btn.onclick = () => triggerSwitcherCut(ch);
         grid.appendChild(btn);
     }
@@ -1296,11 +1299,14 @@ function connectWS() {
         if (act) { act.textContent = "ACTIVE: CONNECTED"; act.style.color = "var(--accent-green)"; }
         setHubLink(true);
         addLog("서버 연결됨", "info");
+        avDetail.onOpen();
     };
 
     ws.onmessage = (e) => {
         try {
             const data = JSON.parse(e.data);
+
+            if (avDetail.onMessage(data)) return;
 
             if (data.type === "hub_sync" || data.type === "macro_list") {
                 if (data.macros && data.macros.length > 0) macros = data.macros;

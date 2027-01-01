@@ -49,6 +49,7 @@ import accounts
 from consoles import create_console_driver, CONSOLE_REGISTRY
 from mixer_api import handle_mixer_message
 from ptz import PTZController
+from ptz_detail import PTZDetail
 from video_switcher import create_switcher_driver, SUPPORTED_SWITCHERS
 import nlu
 import discovery
@@ -153,6 +154,7 @@ active_switcher = None
 connected_clients = set()
 aux_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 ptz_ctrl = PTZController(CONFIG["PTZ_MODE"], CONFIG["PTZ_SERIAL_PORT"], CONFIG["PTZ_BAUDRATE"])
+ptz_detail = PTZDetail(ptz_ctrl)
 
 async def broadcast(*args, **kwargs):
     if not connected_clients:
@@ -399,6 +401,56 @@ async def status_loop():
         await asyncio.sleep(2)
 
 # ==============================================================================
+# 4-2. 카메라 / 스위처 세부 설정
+# ==============================================================================
+_switcher_watchers = set()  # 스위처 세부 설정 화면을 열어 둔 접속
+_reply_tasks = set()
+
+def _reply_later(websocket, fn, *args):
+    """응답을 기다리는 장비 명령을 뒤에서 실행한다. 그동안에도 같은 화면의 PTZ 정지 명령이 바로 나가야 한다"""
+    async def run():
+        reply = await asyncio.to_thread(fn, *args)
+        try:
+            await websocket.send(json.dumps(reply))
+        except Exception:
+            pass
+    task = asyncio.create_task(run())
+    _reply_tasks.add(task)
+    task.add_done_callback(_reply_tasks.discard)
+
+def _switcher_detail_obj():
+    if active_switcher and active_switcher.is_connected():
+        return getattr(active_switcher, "detail", None)
+    return None
+
+def build_switcher_detail():
+    is_atem = SUPPORTED_SWITCHERS.get(CONFIG.get("SWITCHER_MODEL"), {}).get("proto") == "atem"
+    detail = _switcher_detail_obj()
+    return {"type": "switcher_detail", "atem": is_atem, "connected": bool(detail),
+            "state": detail.snapshot() if detail else None}
+
+async def switcher_detail_loop():
+    """세부 설정 화면을 보고 있는 접속에만, 값이 바뀌었을 때 보낸다 (스위처 본체에서 바꾼 것도 반영)"""
+    last = None
+    while True:
+        await asyncio.sleep(0.15)
+        _switcher_watchers.intersection_update(connected_clients)
+        if not _switcher_watchers:
+            last = None
+            continue
+        detail = _switcher_detail_obj()
+        mark = (id(detail), detail.revision if detail else 0, CONFIG.get("SWITCHER_MODEL"))
+        if mark == last:
+            continue
+        last = mark
+        payload = json.dumps(build_switcher_detail())
+        for ws in list(_switcher_watchers):
+            try:
+                await ws.send(payload)
+            except Exception:
+                _switcher_watchers.discard(ws)
+
+# ==============================================================================
 # 5. 명령 디스패처 및 웹소켓 라우팅
 # ==============================================================================
 # 웹소켓은 로그인한 브라우저(세션 쿠키), 접속 토큰을 가진 기기, 허브 본체(키오스크)만 쓸 수 있다.
@@ -636,6 +688,66 @@ async def dispatch(data: dict, source: str = "ws", is_local: bool = False, webso
         ptz_ctrl.store_preset(cam, preset, CONFIG["PTZ_CAMERAS"])
         await broadcast({"type": "system", "log": f"📷 CAM {cam} 프리셋 {preset} 저장"})
 
+    elif c_type == "ptz_detail_read":
+        _reply_later(websocket, lambda: {"type": "ptz_detail", **ptz_detail.read(
+            int(data.get("cam", 1)), data.get("group"), CONFIG["PTZ_CAMERAS"])})
+
+    elif c_type == "ptz_detail_set":
+        _reply_later(websocket, lambda: {"type": "ptz_detail_result", **ptz_detail.set(
+            int(data.get("cam", 1)), data.get("key"), data.get("value"), CONFIG["PTZ_CAMERAS"])})
+
+    elif c_type == "ptz_cam_option":
+        # 허브에 저장하는 카메라별 설정: 조작 방향, 기본 속도, 프리셋 이름
+        cam, key, value = str(data.get("cam")), data.get("key"), data.get("value")
+        conf = CONFIG["PTZ_CAMERAS"].get(cam)
+        if conf is None:
+            return
+        if key in ("inv_pan", "inv_tilt"):
+            conf[key] = bool(value)
+        elif key == "speed":
+            conf[key] = max(1, min(18, int(value)))
+        elif key == "preset_name":
+            names = dict(conf.get("preset_names") or {})
+            n, name = int(value["n"]), str(value.get("name") or "").strip()[:20]
+            names.pop(str(n), None)
+            if name and 1 <= n <= 254:
+                names[str(n)] = name
+            key, conf["preset_names"] = "preset_names", names
+        else:
+            return
+        persist_config()
+        await broadcast({"type": "ptz_cam_option", "cam": cam, "options": {key: conf[key]}})
+
+    elif c_type == "switcher_input_name":
+        # ATEM 이 아닌 스위처의 입력 이름 (허브 화면 표시용)
+        current_data = load_hub_data()
+        sw_conf = dict(current_data.get("switcher") or DEFAULT_DATA["switcher"])
+        names = dict(sw_conf.get("input_names") or {})
+        names[str(int(data.get("n")))] = str(data.get("name") or "").strip()[:20]
+        sw_conf["input_names"] = {k: v for k, v in names.items() if v}
+        current_data["switcher"] = sw_conf
+        save_hub_data(current_data)
+        await broadcast(_hub_sync_payload(current_data))
+
+    elif c_type == "switcher_watch":
+        if data.get("on"):
+            _switcher_watchers.add(websocket)
+            return build_switcher_detail()
+        _switcher_watchers.discard(websocket)
+
+    elif c_type == "switcher_set":
+        detail = _switcher_detail_obj()
+        result = {"type": "switcher_set_result", "key": data.get("key"), "ok": False}
+        if not detail:
+            return {**result, "message": "스위처와 연결되어 있지 않아요."}
+        try:
+            detail.execute(str(data.get("key")), data.get("value"), data.get("n", 0))
+        except (TypeError, ValueError, KeyError) as e:
+            return {**result, "message": str(e)}
+        except OSError:
+            return {**result, "message": "스위처로 명령을 보내지 못했어요."}
+        return {**result, "ok": True}
+
     elif c_type == "switcher":
         ch = int(data.get("channel", 1))
         await asyncio.to_thread(send_switcher_cut, ch)
@@ -809,6 +921,7 @@ async def main():
     init_switcher_driver(sw_model, sw_ip)
 
     asyncio.create_task(scheduler_loop())
+    asyncio.create_task(switcher_detail_loop())
     asyncio.create_task(status_loop())
     asyncio.create_task(reachability_loop())
 
